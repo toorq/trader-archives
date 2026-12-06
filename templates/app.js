@@ -1,4 +1,11 @@
-/* 作者站交互：筛选 / 检索 / 分页 / 展开全文（三层懒加载） */
+/* 作者站交互：筛选 / 检索 / 分页 / 展开全文
+ *
+ * 数据分四层，按需加载：
+ *   list-index.json   元数据（列式），~64KB gzip，首屏加载
+ *   ex/<n>.json       摘要分块，每块 200 条 ~14KB，按页取
+ *   data/*.json       全文分片，点展开才拉
+ *   search-text.json  检索正文，首次输入关键词才拉
+ */
 (function () {
   var A = window.ARCHIVE;
   if (!A) return;
@@ -9,10 +16,16 @@
   var moreEl = document.getElementById('more');
   var qEl = document.getElementById('q');
   var statEl = document.getElementById('result-stat');
-  var secLabels = A.labels || [];       // 板块显示名，下标与记录里的 s 对应
-  var secKeys = A.secs || [];           // 板块原始 key，分片文件名要用它
-  var records = [];
+
+  var secLabels = A.labels || [];
+  var recs = [];            // 元数据行，列顺序见 COLS
+  var exData = {};          // 摘要块缓存：块号 -> [ [摘要, 话题], ... ]
+  var exPending = {};       // 正在拉取的块
   var ready = false;
+
+  // 与 pipeline/shards.py 的 META_COLS 保持一致
+  var C_ID = 0, C_GRADE = 1, C_SEC = 2, C_DATE = 3, C_CHARS = 4, C_LIKES = 5, C_VIEWS = 6;
+  var CHUNK = 200;
 
   function esc(s) {
     return String(s).replace(/[&<>"]/g, function (c) {
@@ -26,7 +39,41 @@
     return String(n);
   }
 
-  // ---- 检索正文：用户第一次输入才下载，普通浏览完全不碰 ----
+  function fmtDate(d) {
+    return d && d.length === 8 ? d.slice(0, 4) + '.' + d.slice(4, 6) + '.' + d.slice(6) : (d || '');
+  }
+
+  // ---- 摘要分块：按需加载，块号 = 下标 / CHUNK ----
+  function loadChunk(n) {
+    if (exData[n]) return Promise.resolve(exData[n]);
+    if (exPending[n]) return exPending[n];
+    exPending[n] = fetch('ex/' + n + '.json')
+      .then(function (r) { return r.json(); })
+      .then(function (d) { exData[n] = d.items || []; return exData[n]; })
+      .catch(function () { exData[n] = []; return exData[n]; });
+    return exPending[n];
+  }
+
+  // 保证这批记录对应的摘要块都已加载。
+  // 注意：不能只加载前 N 块——检索命中会散落在各个块里，
+  // 必须按实际下标所在块号去取，否则命中行的摘要会是空的。
+  function ensureChunks(pairs) {
+    var need = {};
+    for (var i = 0; i < pairs.length; i++) {
+      need[Math.floor(pairs[i][1] / CHUNK)] = true;
+    }
+    var jobs = [];
+    for (var k in need) if (need.hasOwnProperty(k)) jobs.push(loadChunk(Number(k)));
+    return Promise.all(jobs);
+  }
+
+  function exOf(idx) {
+    var chunk = exData[Math.floor(idx / CHUNK)];
+    if (!chunk) return null;
+    return chunk[idx % CHUNK] || null;
+  }
+
+  // ---- 检索正文：用户第一次输入才下载 ----
   var searchText = null;
   var searchLoading = null;
 
@@ -40,46 +87,40 @@
     return searchLoading;
   }
 
-  function haystack(r) {
-    var sec = secLabels[r.s] || '';
-    if (searchText) {
-      var full = searchText[r.i];
-      if (full) return full + ' ' + sec + ' ' + (r.t || '');
-    }
-    // 索引未就绪时先用首屏摘要兜底，避免搜不到就白屏
-    return (r.x + ' ' + sec + ' ' + (r.t || '')).toLowerCase();
+  function haystack(row, idx) {
+    var id = row[C_ID];
+    var sec = secLabels[row[C_SEC]] || '';
+    if (searchText && searchText[id]) return searchText[id] + ' ' + sec.toLowerCase();
+    // 检索正文未就绪时用摘要兜底，避免完全搜不到
+    var ex = exOf(idx);
+    return ((ex ? ex[0] : '') + ' ' + sec).toLowerCase();
   }
 
-  function match(r) {
-    if (state.sec !== 'all' && r.s !== Number(state.sec)) return false;
-    if (state.grade !== 'all' && r.g !== state.grade) return false;
-    if (state.q && haystack(r).indexOf(state.q) === -1) return false;
+  function match(row, idx) {
+    if (state.sec !== 'all' && row[C_SEC] !== Number(state.sec)) return false;
+    if (state.grade !== 'all' && row[C_GRADE] !== state.grade) return false;
+    if (state.q && haystack(row, idx).indexOf(state.q) === -1) return false;
     return true;
   }
 
-  function fmtDate(d) {
-    // 索引里存的是 20240115 这种紧凑格式
-    if (d && d.length === 8) return d.slice(0, 4) + '.' + d.slice(4, 6) + '.' + d.slice(6);
-    return (d || '').replace(/-/g, '.');
-  }
-
-  function card(r) {
-    var sec = secLabels[r.s] || '';
+  function card(row, idx) {
+    var ex = exOf(idx) || ['', ''];
+    var text = ex[0] || '';
+    var topic = ex[1] || '';
     var metrics = [];
-    if (r.m[0]) metrics.push(fm(r.m[0]) + ' 赞');
-    if (r.m[1]) metrics.push(fm(r.m[1]) + ' 阅');
-    var topic = r.t ? '<span class="topic-tag">' + esc(r.t) + '</span>' : '';
-    var needMore = r.c > 64;
+    if (row[C_LIKES]) metrics.push(fm(row[C_LIKES]) + ' 赞');
+    if (row[C_VIEWS]) metrics.push(fm(row[C_VIEWS]) + ' 阅');
+    var needMore = row[C_CHARS] > 64;
     return (
-      '<article class="tweet g-' + r.g + '" data-id="' + r.i + '" data-sec="' + r.s + '">' +
+      '<article class="tweet g-' + row[C_GRADE] + '" data-id="' + row[C_ID] + '" data-sec="' + row[C_SEC] + '">' +
         '<div class="tweet-top">' +
-          '<span class="grade ' + r.g + '">' + r.g + '</span>' +
-          '<span class="sec-label">' + esc(sec) + '</span>' +
-          topic +
-          '<span>' + fmtDate(r.d) + '</span>' +
-          '<span>' + r.c + ' 字</span>' +
+          '<span class="grade ' + row[C_GRADE] + '">' + row[C_GRADE] + '</span>' +
+          '<span class="sec-label">' + esc(secLabels[row[C_SEC]] || '') + '</span>' +
+          (topic ? '<span class="topic-tag">' + esc(topic) + '</span>' : '') +
+          '<span>' + fmtDate(row[C_DATE]) + '</span>' +
+          '<span>' + row[C_CHARS] + ' 字</span>' +
         '</div>' +
-        '<div class="tweet-body clamped">' + esc(r.x) + '</div>' +
+        '<div class="tweet-body clamped">' + esc(text) + '</div>' +
         '<div class="tweet-foot">' +
           '<span class="metrics">' + metrics.map(function (m) { return '<span>' + m + '</span>'; }).join('') + '</span>' +
           '<span class="spacer"></span>' +
@@ -89,28 +130,38 @@
     );
   }
 
+  // 当前筛选结果（存 [row, 原始下标]，原始下标用于定位摘要块）
+  var filtered = [];
+
   function paint() {
     if (!ready) return;
-    var rows = records.filter(match);
-    var show = rows.slice(0, state.page * A.perPage);
-    listEl.innerHTML = show.map(card).join('');
-    emptyEl.style.display = rows.length ? 'none' : 'block';
-    moreEl.style.display = rows.length > show.length ? 'inline-block' : 'none';
-    moreEl.textContent = '加载更多（剩余 ' + (rows.length - show.length) + '）';
+    var show = filtered.slice(0, state.page * A.perPage);
+    ensureChunks(show).then(function () {
+      listEl.innerHTML = show.map(function (pair) { return card(pair[0], pair[1]); }).join('');
+      emptyEl.style.display = filtered.length ? 'none' : 'block';
+      moreEl.style.display = filtered.length > show.length ? 'inline-block' : 'none';
+      moreEl.textContent = '加载更多（剩余 ' + (filtered.length - show.length) + '）';
+    });
     if (statEl) {
       statEl.textContent = (state.q || state.grade !== 'all' || state.sec !== 'all')
-        ? '命中 ' + rows.length + ' / ' + records.length + ' 条'
-        : '共 ' + records.length + ' 条';
+        ? '命中 ' + filtered.length + ' / ' + recs.length + ' 条'
+        : '共 ' + recs.length + ' 条';
     }
   }
 
   function render() {
+    if (!ready) return;
     if (state.q && !searchText) {
-      // 有查询词但检索正文还没到，先等它，再渲染
       listEl.innerHTML = '<div class="empty">正在载入检索索引…</div>';
-      loadSearchText().then(paint);
+      loadSearchText().then(function () {
+        filtered = [];
+        for (var i = 0; i < recs.length; i++) if (match(recs[i], i)) filtered.push([recs[i], i]);
+        paint();
+      });
       return;
     }
+    filtered = [];
+    for (var i = 0; i < recs.length; i++) if (match(recs[i], i)) filtered.push([recs[i], i]);
     paint();
   }
 
@@ -166,7 +217,7 @@
     }
     body.dataset.excerpt = body.textContent;
     btn.textContent = '加载中…';
-    var key = secKeys[Number(article.dataset.sec)] || article.dataset.sec;
+    var key = A.secs[Number(article.dataset.sec)] || '';
     findText(key, article.dataset.id).then(function (text) {
       if (text) {
         body.textContent = text;
@@ -201,7 +252,6 @@
       state.page = 1;
       render();
     });
-    // 聚焦时预取，等真正敲字时索引已就位
     qEl.addEventListener('focus', function () { loadSearchText(); }, { once: true });
   }
 
@@ -210,21 +260,18 @@
     paint();
   });
 
-  // ---- 启动：首屏只拉一份轻量摘要索引 ----
+  // ---- 启动 ----
   if (listEl) listEl.innerHTML = '<div class="empty">正在加载索引…</div>';
   fetch('list-index.json')
     .then(function (r) { return r.json(); })
     .then(function (d) {
-      records = d.records || [];
+      recs = d.rows || [];
       if (d.labels) secLabels = d.labels;
-      // shard-index 的键是板块原始 key，摘要里只有下标，这里补回映射
-      window.ARCHIVE.secKeys = d.secs || [];
+      if (d.chunkSize) CHUNK = d.chunkSize;
       ready = true;
-      paint();
+      render();
     })
     .catch(function () {
       if (listEl) listEl.innerHTML = '<div class="empty">索引加载失败，请刷新重试</div>';
     });
-
-  qEl && qEl.focus && 0; // 不自动聚焦，避免移动端键盘弹出
 })();
