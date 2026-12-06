@@ -1,0 +1,18 @@
+# 构建产物与本地副本
+build/
+site/
+
+# 中间数据：每次运行 pipeline 都会从头生成，不入库
+# （inbox/ 里的原始 jsonl 才是数据源，必须提交）
+data/
+
+# 本地缓存
+__pycache__/
+*.pyc
+node_modules/
+.DS_Store
+.env
+
+# 编辑器
+.vscode/
+.idea/

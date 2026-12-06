@@ -1,0 +1,435 @@
+"""生成静态站：build/index.html（总站）+ build/<slug>/index.html（作者站）。
+
+设计取舍：
+  - 首屏只渲染摘要，全文留在 data/*.json，点击"展开"再由前端填充。
+    参考站把全文内联导致单页 800KB，这里首页 HTML 控制在百 KB 以内。
+  - 生成产物是纯静态文件，可直接扔进 GitHub Pages / Vercel / 任意对象存储。
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import shutil
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+from .common import BUILD, DATA, ROOT, TEMPLATES, load_config, read_json, safe_slug
+from .llms import write_all as write_llms
+from .shards import (
+    build_list_index,
+    build_search_text,
+    build_shards,
+    build_site_search_index,
+)
+
+CSP = (
+    "default-src 'self'; "
+    # jsdelivr 用于加载访问统计脚本
+    "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+    "style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data:; "
+    "connect-src 'self' https://cdn.jsdelivr.net; "
+    "object-src 'none'; base-uri 'self'; form-action 'none'"
+)
+
+
+def esc(text: str) -> str:
+    return (
+        str(text)
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace('"', "&quot;")
+    )
+
+
+def fmt_num(n: int) -> str:
+    if n >= 1_000_000:
+        return f"{n / 1_000_000:.1f}M"
+    if n >= 1_000:
+        return f"{n / 1000:.1f}K"
+    return str(n)
+
+
+def fmt_date(iso: str) -> str:
+    if not iso or len(iso) < 10:
+        return "—"
+    return iso[:10].replace("-", ".")
+
+
+def shell(cfg: dict, title: str, description: str, body: str, depth: int, extra_script: str = "") -> str:
+    """统一的 HTML 外壳。depth=0 表示在根目录。"""
+    up = "../" * depth
+    site = cfg["site"]
+    favicon = (
+        "data:image/svg+xml,"
+        "%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E"
+        "%3Crect width='32' height='32' rx='7' fill='%230d1117'/%3E"
+        "%3Crect x='7' y='17' width='4' height='8' rx='1' fill='%23e8a33d'/%3E"
+        "%3Crect x='14' y='11' width='4' height='14' rx='1' fill='%23e8a33d'/%3E"
+        "%3Crect x='21' y='7' width='4' height='18' rx='1' fill='%23e8a33d'/%3E"
+        "%3C/svg%3E"
+    )
+    return f"""<!DOCTYPE html>
+<html lang="{site.get('locale', 'zh-CN')}">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Content-Security-Policy" content="{CSP}">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>{esc(title)}</title>
+<meta name="description" content="{esc(description)}">
+<link rel="icon" href="{favicon}">
+<link rel="stylesheet" href="{up}assets/style.css">
+<script async src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-analytics@latest/lib/analytics.global.js"></script>
+</head>
+<body>
+<header class="topbar">
+  <div class="wrap">
+    <a class="brandmark" href="{up}index.html"><span class="dot"></span>{esc(site['title'])}</a>
+    <nav class="topnav">
+      <a href="{up}index.html">全部作者</a>
+      <a href="{up}search.html">跨作者检索</a>
+      <a href="{up}llms.txt">llms.txt</a>
+    </nav>
+  </div>
+</header>
+{body}
+<footer>
+  <div class="wrap">
+    <span>{esc(site['title'])} · 由本地流水线自动生成 · 内容版权归原作者</span>
+    <span>生成于 {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}</span>
+  </div>
+</footer>
+{extra_script}
+</body>
+</html>
+"""
+
+
+def render_home(cfg: dict, archives: list[dict]) -> str:
+    site = cfg["site"]
+    total = sum(a["stats"]["total"] for a in archives)
+    total_chars = sum(a["stats"]["chars"] for a in archives)
+    total_models = sum(a["stats"]["models"] for a in archives)
+    s_count = sum(a["stats"]["s"] for a in archives)
+
+    stats = [
+        ("total", total, "已归档推文"),
+        (None, s_count, "S 级精选"),
+        (None, len(archives), "收录作者"),
+        (None, total_models, "核心观点"),
+        (None, f"{total_chars / 10000:.1f}万", "总字数"),
+    ]
+    statbar = "".join(
+        f'<div class="stat"><div class="n">{fmt_num(v) if isinstance(v, int) else v}</div>'
+        f'<div class="l">{esc(l)}</div></div>'
+        for _, v, l in stats
+    )
+
+    cards = []
+    for arc in archives:
+        a, st = arc["author"], arc["stats"]
+        cards.append(
+            f"""<a class="author-card" href="{a['slug']}/index.html">
+  <div class="author-head">
+    <div class="avatar">{esc(a['name'][:1])}</div>
+    <div><div class="author-name">{esc(a['name'])}</div>
+    <div class="author-handle">{esc(a['handle'])}</div></div>
+  </div>
+  <div class="author-focus">{esc(a['focus'])}</div>
+  <div class="author-meta">
+    <span>归档 <b>{st['total']}</b></span>
+    <span>S <b>{st['s']}</b></span>
+    <span>A <b>{st['a']}</b></span>
+    <span>观点 <b>{st['models']}</b></span>
+  </div>
+</a>"""
+        )
+
+    # 板块总览：把各作者的板块计数聚合成一张分布表
+    agg: dict[str, dict] = {}
+    for arc in archives:
+        for sec in arc["sections"]:
+            node = agg.setdefault(
+                sec["key"], {"label": sec["label"], "desc": sec["desc"], "count": 0, "authors": 0}
+            )
+            node["count"] += sec["count"]
+            node["authors"] += 1
+    ordered = sorted(agg.values(), key=lambda n: -n["count"])
+    peak = ordered[0]["count"] if ordered else 1
+    section_matrix = "".join(
+        f"""<div class="sec-row">
+  <div class="sec-name">{esc(n['label'])}</div>
+  <div class="sec-bar"><span style="width:{max(3, round(n['count'] / peak * 100))}%"></span></div>
+  <div class="sec-num">{n['count']}</div>
+  <div class="sec-auth">{n['authors']} 位</div>
+</div>"""
+        for n in ordered
+    ) or '<div class="empty">暂无数据</div>'
+
+    body = f"""<main>
+<div class="hero"><div class="wrap">
+  <div class="kicker">Trader Archive · 自动归档</div>
+  <h1>{esc(site['title'])}</h1>
+  <p class="lede">{esc(site['description'])}</p>
+  <form class="hero-search" action="search.html" method="get">
+    <input class="search" type="search" name="q" placeholder="跨全部作者检索关键词，比如「资金费率」「止损」…" autocomplete="off">
+    <button class="btn" type="submit">检索</button>
+  </form>
+</div></div>
+
+<div class="wrap">
+  <div class="statbar">{statbar}</div>
+</div>
+
+<section class="block" id="authors"><div class="wrap">
+  <h2>收录作者<span class="sub">点击进入完整分类归档</span></h2>
+  <div class="author-grid" style="margin-top:20px">{''.join(cards)}</div>
+</div></section>
+
+<section class="block" id="sections"><div class="wrap">
+  <h2>板块总览<span class="sub">全站内容的主题分布</span></h2>
+  <div class="section-matrix">{section_matrix}</div>
+</div></section>
+</main>"""
+    return shell(cfg, site["title"], site["description"], body, depth=0)
+
+
+def render_search(cfg: dict, archives: list[dict]) -> str:
+    """跨作者检索页：一次搜索命中的所有推文。"""
+    site = cfg["site"]
+    author_chips = '<button class="chip on" data-author="all">全部作者</button>'
+    for arc in archives:
+        a = arc["author"]
+        author_chips += (
+            f'<button class="chip" data-author="{esc(a["slug"])}">'
+            f'{esc(a["name"])}<span class="cnt">{arc["stats"]["total"]}</span></button>'
+        )
+
+    grade_chips = (
+        '<button class="chip on" data-grade="all">全部等级</button>'
+        '<button class="chip" data-grade="S">S 级</button>'
+        '<button class="chip" data-grade="A">A 级</button>'
+        '<button class="chip" data-grade="B">B 级</button>'
+        '<button class="chip" data-grade="C">C 级</button>'
+    )
+
+    # 全站索引：只放摘要与检索用的小写文本，不含全文
+    total = sum(len(arc["records"]) for arc in archives)
+
+    body = f"""<main>
+<div class="hero" style="padding-bottom:22px"><div class="wrap">
+  <div class="kicker"><a href="index.html">← 返回总站</a></div>
+  <h1 style="font-size:26px">跨作者检索</h1>
+  <p class="lede">在全部 {len(archives)} 位作者、{total} 条推文中查找。结果按分级排序。</p>
+</div></div>
+
+<div class="wrap">
+  <div class="toolbar">
+    <input class="search" id="q" type="search" placeholder="输入关键词…" autocomplete="off">
+  </div>
+  <div class="toolbar">
+    <div class="chips" id="author-chips">{author_chips}</div>
+  </div>
+  <div class="toolbar">
+    <div class="chips" id="grade-chips">{grade_chips}</div>
+    <span id="result-stat" style="font-size:12.5px;color:var(--text-3);font-family:var(--mono);margin-left:auto"></span>
+  </div>
+  <div class="tweets" id="list"></div>
+  <div class="empty" id="empty" style="display:none">没有匹配结果，换个关键词试试</div>
+  <div style="text-align:center;margin:24px 0 40px">
+    <button class="chip" id="more" style="display:none">加载更多</button>
+  </div>
+</div>
+</main>"""
+
+    script = '<script src="assets/search.js"></script>'
+    return shell(
+        cfg,
+        f"跨作者检索 · {site['title']}",
+        "在全部作者归档中检索关键词",
+        body,
+        depth=0,
+        extra_script=script,
+    )
+
+
+def render_author(cfg: dict, arc: dict) -> str:
+    site = cfg["site"]
+    a, st = arc["author"], arc["stats"]
+    records = arc["records"]
+    per_page = site.get("per_page", 12)
+
+    # 首屏只给统计与板块表；摘要索引外置到 list-index.json，由前端拉取
+    sections = arc["sections"]
+    sec_chips = '<button class="chip on" data-sec="all">全部<span class="cnt">%d</span></button>' % len(records)
+    for pos, sec in enumerate(sections):
+        sec_chips += (
+            f'<button class="chip" data-sec="{pos}" data-label="{esc(sec["label"])}">{esc(sec["label"])}'
+            f'<span class="cnt">{sec["count"]}</span></button>'
+        )
+
+    grade_counts: dict[str, int] = {}
+    for r in records:
+        grade_counts[r["grade"]] = grade_counts.get(r["grade"], 0) + 1
+    grade_chips = f'<button class="chip on" data-grade="all">全部等级<span class="cnt">{len(records)}</span></button>'
+    for g in ("S", "A", "B", "C"):
+        if grade_counts.get(g):
+            grade_chips += f'<button class="chip" data-grade="{g}">{g} 级<span class="cnt">{grade_counts[g]}</span></button>'
+
+    models_html = "".join(
+        f"""<div class="model"><span class="ref">{esc(m['ref'])}</span>{esc(m['text'])}
+<span class="sec">→ 溯源推文 #{esc(m['tweet_id'])}</span></div>"""
+        for m in arc["models"]
+    ) or '<div class="empty">语料不足，暂未抽取到核心观点</div>'
+
+    statbar = "".join(
+        f'<div class="stat"><div class="n">{v}</div><div class="l">{esc(l)}</div></div>'
+        for v, l in [
+            (st["total"], "归档推文"),
+            (st["s"], "S 级"),
+            (st["a"], "A 级"),
+            (st["b"], "B 级"),
+            (f"{st['chars'] / 10000:.1f}万", "总字数"),
+            (st["models"], "核心观点"),
+        ]
+    )
+
+    date_range = f"{fmt_date(st['first_date'])} — {fmt_date(st['last_date'])}"
+
+    body = f"""<main>
+<div class="hero"><div class="wrap">
+  <div class="kicker"><a href="../index.html">← 全部作者</a> · {esc(date_range)}</div>
+  <h1>{esc(a['name'])} <span style="font-size:16px;color:var(--text-3);font-family:var(--mono);font-weight:400">{esc(a['handle'])}</span></h1>
+  <p class="lede">{esc(a['focus'])}</p>
+</div></div>
+
+<div class="wrap"><div class="statbar">{statbar}</div></div>
+
+<section class="block"><div class="wrap">
+  <h2>核心观点模型<span class="sub">从原推中抽取的判断句，可溯源</span></h2>
+  <div class="models" style="margin-top:18px">{models_html}</div>
+</div></section>
+
+<section class="block"><div class="wrap">
+  <h2>全量归档<span class="sub">按板块与等级筛选，支持全文检索</span></h2>
+  <div class="toolbar">
+    <input class="search" id="q" type="search" placeholder="搜索原文关键词…" autocomplete="off">
+  </div>
+  <div class="toolbar"><div class="chips" id="sec-chips">{sec_chips}</div></div>
+  <div class="toolbar">
+    <div class="chips" id="grade-chips">{grade_chips}</div>
+    <span id="result-stat" style="font-size:12.5px;color:var(--text-3);font-family:var(--mono);margin-left:auto"></span>
+  </div>
+  <div class="tweets" id="list"></div>
+  <div class="empty" id="empty" style="display:none">没有匹配的推文，换个条件试试</div>
+  <div style="text-align:center;margin-top:24px">
+    <button class="chip" id="more" style="display:none">加载更多</button>
+  </div>
+</div></section>
+</main>"""
+
+    data = {
+        "author": a,
+        "stats": st,
+        "labels": [s["label"] for s in sections],
+        "secs": [s["key"] for s in sections],
+        "total": len(records),
+        "perPage": per_page,
+    }
+    inline = (
+        "<script>window.ARCHIVE="
+        + json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+        + ";</script>"
+    )
+    script = f'{inline}\n<script src="../assets/app.js"></script>'
+    return shell(cfg, f"{a['name']} {a['handle']} · {site['title']}", a["focus"], body, depth=1, extra_script=script)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="生成静态站")
+    parser.add_argument("--clean", action="store_true", help="构建前清空 build/")
+    args = parser.parse_args(argv)
+
+    cfg = load_config()
+    if args.clean and BUILD.exists():
+        shutil.rmtree(BUILD)
+
+    # 只构建 config 里列出的作者，避免历史产物残留
+    archives = []
+    for author in cfg["authors"]:
+        slug = safe_slug(author["slug"])
+        arc = read_json(DATA / slug / "archive.json")
+        if not arc:
+            print(f"! {slug} 缺少 archive.json，先跑 collect + analyze")
+            continue
+        archives.append(arc)
+
+    if not archives:
+        print("没有可构建的数据")
+        return 1
+
+    BUILD.mkdir(parents=True, exist_ok=True)
+    (BUILD / "assets").mkdir(exist_ok=True)
+    shutil.copy(TEMPLATES / "style.css", BUILD / "assets" / "style.css")
+    shutil.copy(TEMPLATES / "app.js", BUILD / "assets" / "app.js")
+    shutil.copy(TEMPLATES / "search.js", BUILD / "assets" / "search.js")
+
+    (BUILD / "index.html").write_text(render_home(cfg, archives), encoding="utf-8")
+    (BUILD / "search.html").write_text(render_search(cfg, archives), encoding="utf-8")
+    (BUILD / ".nojekyll").write_text("", encoding="utf-8")
+
+    for arc in archives:
+        slug = arc["author"]["slug"]
+        out = BUILD / slug
+        out.mkdir(exist_ok=True)
+        (out / "index.html").write_text(render_author(cfg, arc), encoding="utf-8")
+        # 全文按板块分片；摘要索引与检索正文都外置，页面体积与数据量解耦
+        info = build_shards(arc["records"], out, slug)
+        arc["_shards"] = info["shards"]
+        build_list_index(arc["records"], arc["sections"], out)
+        build_search_text(arc["records"], out)
+        for name in (
+            f"{slug}_tweets.csv",
+            f"{slug}_featured.csv",
+            f"{slug}_mental_models.csv",
+        ):
+            src = DATA / slug / name
+            if src.exists():
+                shutil.copy(src, out / name)
+
+    search_stats = build_site_search_index(archives, BUILD)
+
+    report = {
+        "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "config_title": cfg["site"]["title"],
+        "authors": [
+            {
+                "slug": a["author"]["slug"],
+                "name": a["author"]["name"],
+                "handle": a["author"]["handle"],
+                **{k: a["stats"][k] for k in ("total", "s", "a", "b", "chars", "models")},
+            }
+            for a in archives
+        ],
+    }
+    (BUILD / "build-report.json").write_text(
+        json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+
+    write_llms(cfg, archives, BUILD)
+
+    sizes = {p.relative_to(BUILD): p.stat().st_size for p in BUILD.rglob("*") if p.is_file()}
+    print(f"[build] 输出 {len(archives)} 个作者站 + 总站 → {BUILD}")
+    for name, size in sorted(sizes.items(), key=lambda kv: -kv[1])[:6]:
+        print(f"  {size / 1024:7.1f} KB  {name}")
+    home_kb = (BUILD / "index.html").stat().st_size / 1024
+    print(f"[build] 首页 {home_kb:.1f} KB")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

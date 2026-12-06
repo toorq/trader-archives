@@ -1,0 +1,247 @@
+{
+  "site": {
+    "title": "Perp Archives",
+    "subtitle": "实战交易员推文归档 · 语义分类知识库",
+    "description": "自动抓取、去噪、语义分类并归档实战交易员的公开推文，生成可检索的静态知识库与全量数据湖。",
+    "base_url": "https://yourname.github.io/trader-archives/",
+    "locale": "zh-CN",
+    "theme": "dark",
+    "per_page": 12,
+    "owner": {
+      "name": "你的名字",
+      "handle": "@your_handle",
+      "url": "https://x.com/your_handle"
+    }
+  },
+  "authors": [
+    {
+      "slug": "thankucrypto",
+      "name": "allincrypto 熬鹰资本",
+      "handle": "@thankUcrypto",
+      "focus": "OKX / 币安实盘带单冠军，从 13000 元起步做到千万实盘的完整交易认知体系",
+      "note": "数据来源：公开推文归档"
+    }
+  ],
+  "sections": [
+    {
+      "key": "system",
+      "label": "交易系统与框架",
+      "desc": "成体系的策略设计、规则化流程与系统搭建",
+      "keywords": [
+        "交易系统",
+        "框架",
+        "体系",
+        "流程",
+        "规则化",
+        "策略设计",
+        "清单",
+        "checklist",
+        "system",
+        "framework",
+        "playbook",
+        "setup"
+      ]
+    },
+    {
+      "key": "risk",
+      "label": "仓位与资金管理",
+      "desc": "仓位规模、杠杆、止损距离与回撤控制",
+      "keywords": [
+        "仓位",
+        "资金管理",
+        "杠杆",
+        "止损",
+        "回撤",
+        "风险",
+        "盈亏比",
+        "凯利",
+        "分批",
+        "减仓",
+        "爆仓",
+        "risk",
+        "position size",
+        "drawdown",
+        "leverage",
+        "stop loss"
+      ]
+    },
+    {
+      "key": "entry",
+      "label": "进出场与择时",
+      "desc": "具体的入场位置、加仓节奏与离场条件",
+      "keywords": [
+        "入场",
+        "进场",
+        "出场",
+        "择时",
+        "加仓",
+        "止盈",
+        "突破",
+        "回踩",
+        "挂单",
+        "限价",
+        "entry",
+        "exit",
+        "take profit",
+        "timing",
+        "breakout"
+      ]
+    },
+    {
+      "key": "mindset",
+      "label": "心态与纪律",
+      "desc": "情绪管理、执行力与长期主义的认知层",
+      "keywords": [
+        "心态",
+        "纪律",
+        "情绪",
+        "耐心",
+        "贪婪",
+        "恐惧",
+        "执念",
+        "自律",
+        "认知",
+        "长期",
+        "复利",
+        "mindset",
+        "discipline",
+        "patience",
+        "psychology"
+      ]
+    },
+    {
+      "key": "micro",
+      "label": "市场结构与盘口",
+      "desc": "订单簿、资金费率、基差与流动性机制",
+      "keywords": [
+        "盘口",
+        "深度",
+        "资金费率",
+        "基差",
+        "订单簿",
+        "流动性",
+        "做市",
+        "滑点",
+        "清算",
+        "插针",
+        "orderbook",
+        "funding",
+        "basis",
+        "liquidity",
+        "slippage"
+      ]
+    },
+    {
+      "key": "onchain",
+      "label": "链上与一级",
+      "desc": "链上数据、Meme、空投与一级参与",
+      "keywords": [
+        "链上",
+        "地址",
+        "钱包",
+        "meme",
+        "空投",
+        "一级",
+        "打新",
+        "mint",
+        "池子",
+        "狙击",
+        "holder",
+        "onchain",
+        "airdrop",
+        "launchpad"
+      ]
+    },
+    {
+      "key": "review",
+      "label": "复盘与实战案例",
+      "desc": "真实交易的进出逻辑复盘与事后归因",
+      "keywords": [
+        "复盘",
+        "回顾",
+        "这次",
+        "案例",
+        "教训",
+        "总结",
+        "事后",
+        "反思",
+        "review",
+        "post-mortem",
+        "lesson"
+      ]
+    },
+    {
+      "key": "tools",
+      "label": "工具与数据",
+      "desc": "数据源、看板、脚本与效率工具",
+      "keywords": [
+        "工具",
+        "脚本",
+        "数据源",
+        "看板",
+        "api",
+        "python",
+        "爬虫",
+        "dune",
+        "仪表盘",
+        "dashboard",
+        "tool",
+        "script"
+      ]
+    },
+    {
+      "key": "macro",
+      "label": "宏观与大周期",
+      "desc": "利率、流动性周期与资产配置判断",
+      "keywords": [
+        "宏观",
+        "降息",
+        "加息",
+        "流动性",
+        "周期",
+        "美元",
+        "美债",
+        "etf",
+        "减半",
+        "配置",
+        "macro",
+        "cycle",
+        "rate cut",
+        "liquidity"
+      ]
+    }
+  ],
+  "grading": {
+    "s_threshold": 82,
+    "a_threshold": 58,
+    "min_chars_for_s": 120,
+    "engagement_weights": {
+      "likes": 1.0,
+      "retweets": 3.0,
+      "replies": 2.0,
+      "quotes": 2.5
+    },
+    "weights": {
+      "engagement": 45,
+      "substance": 30,
+      "focus": 25
+    },
+    "min_chars": 24
+  },
+  "collect": {
+    "source": "local",
+    "twitterapi_io": {
+      "endpoint": "https://api.twitterapi.io/twitter/user/last_tweets",
+      "max_pages": 20,
+      "api_key_env": "TWITTERAPI_IO_KEY"
+    },
+    "x_api": {
+      "base": "https://api.x.com/2",
+      "max_pages": 5,
+      "max_results": 100,
+      "bearer_env": "X_BEARER_TOKEN"
+    },
+    "strip_urls": false,
+    "min_chars": 24
+  }
+}

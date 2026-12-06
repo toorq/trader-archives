@@ -1,0 +1,256 @@
+/* 归档站样式 · 深色为默认，自动跟随系统亮色 */
+
+:root {
+  --bg: #0d1117;
+  --bg-elev: #161b26;
+  --bg-elev2: #1c2231;
+  --border: #262d3d;
+  --border-soft: #1e2432;
+  --text: #e6e9f0;
+  --text-2: #a4adc0;
+  --text-3: #6b7488;
+  --brand: #e8a33d;
+  --brand-soft: rgba(232, 163, 61, 0.12);
+  --up: #e5484d;
+  --down: #30a46c;
+  --s: #e8a33d;
+  --a: #5ba8d8;
+  --b: #6b7488;
+  --radius: 10px;
+  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #fbfaf7;
+    --bg-elev: #ffffff;
+    --bg-elev2: #f4f1ea;
+    --border: #e2ddd2;
+    --border-soft: #eae5db;
+    --text: #1d1a15;
+    --text-2: #57503f;
+    --text-3: #8a8374;
+    --brand: #b45309;
+    --brand-soft: rgba(180, 83, 9, 0.08);
+    --up: #c62f35;
+    --down: #157f3c;
+    --s: #b45309;
+    --a: #1f6fa8;
+    --b: #8a8374;
+  }
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 15px;
+  line-height: 1.7;
+  -webkit-font-smoothing: antialiased;
+}
+
+a { color: inherit; text-decoration: none; }
+a:hover { color: var(--brand); }
+
+.wrap { max-width: 1080px; margin: 0 auto; padding: 0 22px; }
+
+/* ---------- 顶栏 ---------- */
+.topbar {
+  border-bottom: 1px solid var(--border-soft);
+  background: color-mix(in srgb, var(--bg) 90%, transparent);
+  position: sticky; top: 0; z-index: 40;
+  backdrop-filter: blur(10px);
+}
+.topbar .wrap {
+  display: flex; align-items: center; justify-content: space-between;
+  height: 58px; gap: 16px;
+}
+.brandmark { display: flex; align-items: center; gap: 9px; font-weight: 600; letter-spacing: .3px; }
+.brandmark .dot {
+  width: 8px; height: 8px; border-radius: 50%;
+  background: var(--brand); box-shadow: 0 0 0 4px var(--brand-soft);
+}
+.topnav { display: flex; gap: 20px; font-size: 13px; color: var(--text-2); }
+.topnav a:hover { color: var(--brand); }
+
+/* ---------- 头部 ---------- */
+.hero { padding: 54px 0 34px; border-bottom: 1px solid var(--border-soft); }
+.kicker {
+  display: inline-block; font-size: 12px; letter-spacing: 1.6px;
+  text-transform: uppercase; color: var(--brand); margin-bottom: 14px;
+  font-family: var(--mono);
+}
+h1 { font-size: 34px; line-height: 1.25; font-weight: 600; letter-spacing: -.4px; }
+.lede { color: var(--text-2); margin-top: 12px; max-width: 640px; font-size: 15px; }
+
+/* ---------- 统计条 ---------- */
+.statbar {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+  gap: 1px; background: var(--border-soft);
+  border: 1px solid var(--border-soft); border-radius: var(--radius);
+  overflow: hidden; margin: 30px 0;
+}
+.stat { background: var(--bg-elev); padding: 16px 18px; }
+.stat .n { font-size: 23px; font-weight: 600; font-family: var(--mono); letter-spacing: -.5px; }
+.stat .l { font-size: 11.5px; color: var(--text-3); margin-top: 2px; letter-spacing: .4px; }
+
+/* ---------- 作者卡 ---------- */
+.author-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(318px, 1fr)); gap: 16px; }
+.author-card {
+  background: var(--bg-elev); border: 1px solid var(--border-soft);
+  border-radius: var(--radius); padding: 20px; display: flex; flex-direction: column;
+  transition: border-color .18s, transform .18s;
+}
+.author-card:hover { border-color: var(--brand); transform: translateY(-2px); }
+.author-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.avatar {
+  width: 42px; height: 42px; border-radius: 50%; flex: none;
+  background: var(--bg-elev2); border: 1px solid var(--border);
+  display: grid; place-items: center; font-size: 17px; font-weight: 600; color: var(--brand);
+  font-family: var(--mono);
+}
+.author-name { font-weight: 600; font-size: 16px; }
+.author-handle { font-size: 12.5px; color: var(--text-3); font-family: var(--mono); }
+.author-focus { font-size: 13.5px; color: var(--text-2); margin-bottom: 14px; flex: 1; }
+.author-meta {
+  display: flex; gap: 14px; font-size: 12px; color: var(--text-3);
+  border-top: 1px solid var(--border-soft); padding-top: 12px; font-family: var(--mono);
+}
+.author-meta b { color: var(--text); font-weight: 600; }
+
+/* ---------- 章节 ---------- */
+section.block { padding: 44px 0; border-top: 1px solid var(--border-soft); }
+h2 { font-size: 20px; font-weight: 600; letter-spacing: -.2px; }
+h2 .sub { font-size: 13px; color: var(--text-3); font-weight: 400; margin-left: 10px; }
+.section-desc { color: var(--text-2); font-size: 14px; margin-top: 6px; }
+
+/* ---------- 工具条 / 筛选 ---------- */
+.toolbar {
+  display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+  margin: 22px 0 20px;
+}
+.chips { display: flex; flex-wrap: wrap; gap: 7px; }
+.chip {
+  font-size: 12.5px; padding: 5px 12px; border-radius: 999px;
+  border: 1px solid var(--border); color: var(--text-2); cursor: pointer;
+  background: transparent; font-family: inherit; transition: all .15s;
+  white-space: nowrap;
+}
+.chip:hover { border-color: var(--brand); color: var(--brand); }
+.chip.on { background: var(--brand-soft); border-color: var(--brand); color: var(--brand); font-weight: 600; }
+.chip .cnt { opacity: .6; margin-left: 5px; font-family: var(--mono); font-size: 11.5px; }
+
+.search {
+  flex: 1; min-width: 190px; background: var(--bg-elev); border: 1px solid var(--border);
+  border-radius: 8px; padding: 8px 13px; color: var(--text); font-size: 13.5px;
+  font-family: inherit; outline: none;
+}
+.search:focus { border-color: var(--brand); }
+.search::placeholder { color: var(--text-3); }
+
+/* ---------- 推文卡 ---------- */
+.tweets { display: flex; flex-direction: column; gap: 12px; }
+.tweet {
+  background: var(--bg-elev); border: 1px solid var(--border-soft);
+  border-radius: var(--radius); padding: 17px 19px;
+  transition: border-color .16s;
+}
+.tweet:hover { border-color: var(--border); }
+.tweet.g-S { border-left: 2px solid var(--s); }
+.tweet.g-A { border-left: 2px solid var(--a); }
+.tweet-top {
+  display: flex; align-items: center; gap: 9px; flex-wrap: wrap;
+  font-size: 12px; color: var(--text-3); font-family: var(--mono); margin-bottom: 9px;
+}
+.grade {
+  font-weight: 700; font-size: 11px; padding: 1px 7px; border-radius: 4px;
+  letter-spacing: .5px;
+}
+.grade.S { color: var(--s); background: var(--brand-soft); border: 1px solid color-mix(in srgb, var(--s) 35%, transparent); }
+.grade.A { color: var(--a); background: color-mix(in srgb, var(--a) 12%, transparent); border: 1px solid color-mix(in srgb, var(--a) 32%, transparent); }
+.grade.B { color: var(--b); border: 1px solid var(--border); }
+.grade.C { color: var(--text-3); border: 1px solid var(--border); opacity: .75; }
+.tweet.g-C { opacity: .82; }
+.sec-label { color: var(--text-2); }
+.tweet-body { font-size: 14.5px; line-height: 1.75; white-space: pre-wrap; word-break: break-word; }
+.tweet-body.clamped {
+  display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.tweet-foot {
+  display: flex; align-items: center; gap: 16px; margin-top: 12px;
+  font-size: 12px; color: var(--text-3); font-family: var(--mono);
+}
+.tweet-foot .spacer { flex: 1; }
+.tweet-foot a { color: var(--text-3); }
+.tweet-foot a:hover { color: var(--brand); }
+.toggle {
+  background: none; border: none; color: var(--brand); cursor: pointer;
+  font-size: 12.5px; font-family: inherit; padding: 0;
+}
+.metrics span { margin-right: 12px; }
+
+/* ---------- 观点模型 ---------- */
+.models { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+.model {
+  background: var(--bg-elev); border: 1px solid var(--border-soft);
+  border-radius: var(--radius); padding: 15px 17px; font-size: 13.8px;
+  line-height: 1.7;
+}
+.model .ref { font-family: var(--mono); font-size: 11px; color: var(--brand); margin-right: 7px; }
+.model .sec { display: block; margin-top: 9px; font-size: 11.5px; color: var(--text-3); font-family: var(--mono); }
+
+/* ---------- 板块总览 ---------- */
+.section-matrix { margin-top: 18px; display: flex; flex-direction: column; gap: 2px; }
+.sec-row {
+  display: grid; grid-template-columns: 130px 1fr 52px 68px;
+  align-items: center; gap: 14px; padding: 10px 12px;
+  border-radius: 7px; transition: background .15s;
+}
+.sec-row:hover { background: var(--bg-elev); }
+.sec-name { font-size: 13.5px; color: var(--text); }
+.sec-bar { height: 6px; background: var(--bg-elev2); border-radius: 3px; overflow: hidden; }
+.sec-bar span { display: block; height: 100%; background: var(--brand); border-radius: 3px; opacity: .75; }
+.sec-num { font-family: var(--mono); font-size: 13px; text-align: right; color: var(--text); }
+.sec-auth { font-size: 11.5px; color: var(--text-3); font-family: var(--mono); text-align: right; }
+
+/* ---------- 首页检索框 ---------- */
+.hero-search { display: flex; gap: 9px; margin-top: 22px; max-width: 540px; }
+.hero-search .search { flex: 1; }
+.btn {
+  padding: 8px 20px; border-radius: 8px; border: 1px solid var(--brand);
+  background: var(--brand-soft); color: var(--brand); cursor: pointer;
+  font-size: 13.5px; font-family: inherit; font-weight: 600; white-space: nowrap;
+  transition: background .15s;
+}
+.btn:hover { background: var(--brand); color: var(--bg); }
+
+/* 检索结果里的作者标签 */
+.author-tag {
+  color: var(--brand); font-size: 12px; font-family: var(--mono);
+  border-bottom: 1px dotted var(--brand);
+}
+.author-tag:hover { opacity: .8; }
+
+/* ---------- 空状态 ---------- */
+.empty { padding: 46px 0; text-align: center; color: var(--text-3); font-size: 14px; }
+
+/* ---------- 底部 ---------- */
+footer {
+  border-top: 1px solid var(--border-soft); padding: 30px 0 44px;
+  font-size: 12.5px; color: var(--text-3);
+}
+footer .wrap { display: flex; justify-content: space-between; gap: 18px; flex-wrap: wrap; }
+footer a { color: var(--text-2); }
+footer a:hover { color: var(--brand); }
+
+@media (max-width: 640px) {
+  h1 { font-size: 26px; }
+  .hero { padding: 38px 0 26px; }
+  .topnav { display: none; }
+  .author-grid { grid-template-columns: 1fr; }
+}

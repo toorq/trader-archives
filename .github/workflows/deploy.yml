@@ -1,0 +1,60 @@
+name: Build Archive Site
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    # 每天 09:17 UTC（北京时间 17:17）自动重建
+    - cron: "17 9 * * *"
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run pipeline
+        env:
+          TWITTERAPI_IO_KEY: ${{ secrets.TWITTERAPI_IO_KEY }}
+        run: python run.py --clean
+        # 采源由 config.json 的 collect.source 决定；
+        # 有 TWITTERAPI_IO_KEY 时用 twitterapi，无 key 时回退到 inbox/ 本地 jsonl。
+        # 本项目不需要第三方 Python 包，只用标准库。
+
+      - name: Sanity check
+        run: |
+          test -f build/index.html || { echo "build/index.html 缺失"; exit 1; }
+          test -f build/thankucrypto/index.html || { echo "作者页缺失"; exit 1; }
+          test -f build/thankucrypto/list-index.json || { echo "索引缺失"; exit 1; }
+          echo "产物文件数: $(find build -type f | wc -l)"
+          echo "作者页大小: $(du -h build/thankucrypto/index.html | cut -f1)"
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: build
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
