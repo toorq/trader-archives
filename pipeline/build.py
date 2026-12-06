@@ -464,10 +464,9 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     BUILD.mkdir(parents=True, exist_ok=True)
-    (BUILD / "assets").mkdir(exist_ok=True)
-    shutil.copy(TEMPLATES / "style.css", BUILD / "assets" / "style.css")
-    shutil.copy(TEMPLATES / "app.js", BUILD / "assets" / "app.js")
-    shutil.copy(TEMPLATES / "search.js", BUILD / "assets" / "search.js")
+    # 所有页面（首页 / 作者页 / 检索页）都已内联 style.css 与脚本，
+    # 不再产出 assets/ 目录：留着只是一份没人引用的 25 KB 死文件。
+    # 模板文件仍在 templates/，改完重跑即可。
 
     (BUILD / "index.html").write_text(render_home(cfg, archives), encoding="utf-8")
     (BUILD / ".nojekyll").write_text("", encoding="utf-8")

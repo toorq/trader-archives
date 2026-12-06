@@ -38,10 +38,18 @@ jobs:
       - name: Sanity check
         run: |
           test -f build/index.html || { echo "build/index.html 缺失"; exit 1; }
+          test -f build/search.html || { echo "检索页缺失"; exit 1; }
           test -f build/thankucrypto/index.html || { echo "作者页缺失"; exit 1; }
           test -f build/thankucrypto/list-index.json || { echo "索引缺失"; exit 1; }
+          # 首屏数据内联是核心设计：作者页必须自带索引，不能依赖 list-index.json
+          grep -q 'window.ARCHIVE=' build/thankucrypto/index.html || { echo "作者页未内联首屏数据"; exit 1; }
+          # 首屏不能残留外部 CSS/JS 引用，否则请求数会退回去
+          if grep -q 'assets/' build/index.html build/search.html build/thankucrypto/index.html; then
+            echo "仍有页面引用 assets/，首屏请求数会回升"; exit 1
+          fi
           echo "产物文件数: $(find build -type f | wc -l)"
           echo "作者页大小: $(du -h build/thankucrypto/index.html | cut -f1)"
+          echo "首页大小: $(du -h build/index.html | cut -f1)"
 
       - uses: actions/configure-pages@v5
 

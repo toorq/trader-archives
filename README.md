@@ -76,19 +76,25 @@ python -m pipeline.collect --source xapi --author 你的slug
 ```
 build/
 ├── index.html              总站：统计看板 + 作者卡 + 板块总览 + 检索入口
-├── search.html             跨作者检索：一次搜索命中全部作者
+├── search.html             跨作者检索：首屏 20 条预渲染，不预载全量索引
+├── search-index.json       跨作者检索索引（用户真正搜索时才下载）
 ├── llms.txt                站点总索引，供 AI Agent 直取
 ├── DATASET_MANIFEST.json   全站数据湖清单
 ├── build-report.json       每次构建的统计快照
-├── assets/                 样式与脚本
 └── <slug>/
-    ├── index.html          作者站：观点模型 + 分类归档
-    ├── archive.json        全文数据（"展开全文"按需拉取）
+    ├── index.html          作者站：观点模型 + 分类归档（首屏数据全内联）
+    ├── list-index.json     元数据索引（已内联进 index.html，仅作兜底）
+    ├── ex/<n>.json         摘要分块，翻页取后续块
+    ├── search-text.json    检索正文，首次输入关键词才拉
+    ├── data/*.json         全文分片，按板块切，展开时才拉
     ├── llms.txt            该作者的 AI 取数入口（字段、板块、核心观点）
     ├── DATASET_MANIFEST.json
+    ├── <slug>_tweets.csv   全量归档
     ├── <slug>_featured.csv S/A 级精选
     └── <slug>_mental_models.csv 核心观点
 ```
+
+没有 `assets/` 目录：样式与脚本都内联进各自的 HTML，全站首屏统一 1 个请求。
 
 `data/<slug>/` 下另有全量 CSV 和 `ai_rag_index.json`，可另作 AI 检索语料。
 
@@ -136,7 +142,16 @@ search.html?q=资金费率
 - **检索正文保留 300 字前缀**。试过降到 150 字（省一半），但关键词「资金费率」的命中数从 14 掉到 13，相关度断言也从 12/12 掉到 1/12 —— 因为关键词常出现在后半段。已回退，代价是 `search-text.json` 大一倍，但它只在用户真正搜索时才下载。
 - **全文按板块分片**，单片目标 90 KB，展开时只拉命中那一片并缓存。
 
-结果：首屏 1 个请求 / 89 KB gzip；数据量涨十倍，首屏也只多几十 KB。
+结果：全站每个页面首屏都是 **1 个请求**。线上实测（国内直连 GitHub Pages）：
+
+| 页面 | 首屏请求数 | gzip | 首屏渲染耗时 |
+|---|---|---|---|
+| `index.html` | 1 | 5 KB | 562 ms |
+| `thankucrypto/index.html` | 1 | 89 KB | 430 ms |
+| `search.html` | 1 | 10 KB | 444 ms |
+| `search.html?q=止损` | 2 | 10 KB + 索引 | 880 ms |
+
+对比优化前：作者页 5 个请求 / 首屏约 17 s。
 
 ## 部署到 GitHub Pages
 
