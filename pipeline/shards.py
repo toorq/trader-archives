@@ -118,6 +118,7 @@ def build_list_index(records: list[dict], sections: list[dict], out_dir: Path) -
     ex_dir.mkdir(exist_ok=True)
     ex_bytes = 0
     n_chunks = 0
+    first_chunk = None
     for start in range(0, len(records), EX_CHUNK_SIZE):
         part = records[start : start + EX_CHUNK_SIZE]
         items = [
@@ -127,13 +128,21 @@ def build_list_index(records: list[dict], sections: list[dict], out_dir: Path) -
         chunk = _dumps({"s": start, "items": items})
         (ex_dir / f"{start // EX_CHUNK_SIZE}.json").write_text(chunk, encoding="utf-8")
         ex_bytes += len(chunk.encode("utf-8"))
+        if first_chunk is None:
+            first_chunk = {"s": start, "items": items}
         n_chunks += 1
 
+    # meta / first_chunk 回传给构建器，内联进 HTML 首屏。
+    # 首屏原本要串行跑 index.html → style.css + app.js → list-index.json → ex/0.json
+    # 四次往返；实测同一文件在这条链路上耗时在 1.1s–40s 之间抖动，
+    # 少一次往返就少一次撞上慢连接的机会。合并后 gzip 总量不变（约 87 KB）。
     return {
         "records": len(rows),
         "bytes": len(blob.encode("utf-8")),
         "ex_chunks": n_chunks,
         "ex_bytes": ex_bytes,
+        "meta": payload,
+        "first_chunk": first_chunk or {"s": 0, "items": []},
     }
 
 
@@ -174,4 +183,4 @@ def build_site_search_index(archives: list[dict], out_dir: Path) -> dict:
             )
     blob = _dumps({"records": light})
     (out_dir / "search-index.json").write_text(blob, encoding="utf-8")
-    return {"records": len(light), "bytes": len(blob.encode("utf-8"))}
+    return {"records": len(light), "bytes": len(blob.encode("utf-8")), "items": light}

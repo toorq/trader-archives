@@ -59,8 +59,21 @@ def fmt_date(iso: str) -> str:
     return iso[:10].replace("-", ".")
 
 
-def shell(cfg: dict, title: str, description: str, body: str, depth: int, extra_script: str = "") -> str:
-    """统一的 HTML 外壳。depth=0 表示在根目录。"""
+def shell(
+    cfg: dict,
+    title: str,
+    description: str,
+    body: str,
+    depth: int,
+    extra_script: str = "",
+    inline_assets: bool = False,
+    head_assets: str = "",
+) -> str:
+    """统一的 HTML 外壳。depth=0 表示在根目录。
+
+    inline_assets=True 时把 style.css 直接写进 <style>，不再单独发一个 CSS 请求。
+    作者页首屏就靠这个把往返次数从 4 次压到 1 次。
+    """
     up = "../" * depth
     site = cfg["site"]
     favicon = (
@@ -72,6 +85,11 @@ def shell(cfg: dict, title: str, description: str, body: str, depth: int, extra_
         "%3Crect x='21' y='7' width='4' height='18' rx='1' fill='%23e8a33d'/%3E"
         "%3C/svg%3E"
     )
+    if inline_assets:
+        css = (TEMPLATES / "style.css").read_text(encoding="utf-8")
+        style_tag = f"<style>\n{css}\n</style>"
+    else:
+        style_tag = f'<link rel="stylesheet" href="{up}assets/style.css">'
     return f"""<!DOCTYPE html>
 <html lang="{site.get('locale', 'zh-CN')}">
 <head>
@@ -82,7 +100,7 @@ def shell(cfg: dict, title: str, description: str, body: str, depth: int, extra_
 <title>{esc(title)}</title>
 <meta name="description" content="{esc(description)}">
 <link rel="icon" href="{favicon}">
-<link rel="stylesheet" href="{up}assets/style.css">
+{style_tag}{head_assets}
 <script async src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-analytics@latest/lib/analytics.global.js"></script>
 </head>
 <body>
@@ -198,8 +216,52 @@ def render_home(cfg: dict, archives: list[dict]) -> str:
     return shell(cfg, site["title"], site["description"], body, depth=0)
 
 
-def render_search(cfg: dict, archives: list[dict]) -> str:
-    """跨作者检索页：一次搜索命中的所有推文。"""
+def _fm(n: int) -> str:
+    """与 templates/search.js 里的 fm() 保持一致，保证预渲染和前端重绘外观相同。"""
+    if n >= 1_000_000:
+        return f"{n / 1_000_000:.1f}M"
+    if n >= 1_000:
+        return f"{n / 1_000:.1f}K"
+    return str(n)
+
+
+def search_card(r: dict) -> str:
+    """检索页卡片。字段来自 shards.build_site_search_index 的轻量记录。
+
+    必须和 templates/search.js 的 card() 输出结构一致，
+    否则首屏预渲染与用户输入后的重绘会出现样式跳动。
+    """
+    d = r.get("d") or ""
+    date = f"{d[:4]}.{d[4:6]}.{d[6:]}" if len(d) == 8 else d
+    metrics = f"<span>{_fm(r['m'][0])} 赞</span>"
+    if len(r["m"]) > 1 and r["m"][1]:
+        metrics += f"<span>{_fm(r['m'][1])} 阅</span>"
+    return (
+        f'<article class="tweet g-{r["g"]}">'
+        f'<div class="tweet-top">'
+        f'<a class="author-tag" href="{r["a"]}/index.html">{esc(r["n"])}</a>'
+        f'<span class="grade {r["g"]}">{r["g"]}</span>'
+        f'<span class="sec-label">{esc(r["l"])}</span>'
+        f'<span>{date}</span>'
+        f"</div>"
+        f'<div class="tweet-body clamped">{esc(r["x"])}</div>'
+        f'<div class="tweet-foot">'
+        f'<span class="metrics">{metrics}</span>'
+        f'<span class="spacer"></span>'
+        f'<a href="{r["a"]}/index.html">进入该站 →</a>'
+        f"</div>"
+        f"</article>"
+    )
+
+
+def render_search(cfg: dict, archives: list[dict], items: list[dict] | None = None) -> str:
+    """跨作者检索页。
+
+    首屏不下载 search-index.json（gzip 573 KB），而是把「默认视图前 20 条」
+    直接渲染成 HTML。用户改关键词或切筛选时才去拉全量索引。
+    首页搜索框提交 ?q=关键词 时，同样是先出静态结果再由前端细化——
+    宁可多显示几条不精确的，也不要让用户盯着空白等 573 KB。
+    """
     site = cfg["site"]
     author_chips = '<button class="chip on" data-author="all">全部作者</button>'
     for arc in archives:
@@ -220,6 +282,14 @@ def render_search(cfg: dict, archives: list[dict]) -> str:
     # 全站索引：只放摘要与检索用的小写文本，不含全文
     total = sum(len(arc["records"]) for arc in archives)
 
+    # 预渲染首屏：按 S→A→B→C 排序取前 20 条
+    pre = (items or [])[:20]
+    order = {"S": 0, "A": 1, "B": 2, "C": 3}
+    pre = sorted(pre, key=lambda r: (order.get(r["g"], 4), -r["m"][0]))[:20]
+    boot_cards = "".join(search_card(r) for r in pre)
+    boot_stat = f"共 {total} 条" if total else ""
+    stat_style = "font-size:12.5px;color:var(--text-3);font-family:var(--mono);margin-left:auto"
+
     body = f"""<main>
 <div class="hero" style="padding-bottom:22px"><div class="wrap">
   <div class="kicker"><a href="index.html">← 返回总站</a></div>
@@ -236,9 +306,9 @@ def render_search(cfg: dict, archives: list[dict]) -> str:
   </div>
   <div class="toolbar">
     <div class="chips" id="grade-chips">{grade_chips}</div>
-    <span id="result-stat" style="font-size:12.5px;color:var(--text-3);font-family:var(--mono);margin-left:auto"></span>
+    <span id="result-stat" style="{stat_style}">{boot_stat}</span>
   </div>
-  <div class="tweets" id="list"></div>
+  <div class="tweets" id="list">{boot_cards}</div>
   <div class="empty" id="empty" style="display:none">没有匹配结果，换个关键词试试</div>
   <div style="text-align:center;margin:24px 0 40px">
     <button class="chip" id="more" style="display:none">加载更多</button>
@@ -257,13 +327,16 @@ def render_search(cfg: dict, archives: list[dict]) -> str:
     )
 
 
-def render_author(cfg: dict, arc: dict) -> str:
+def render_author(cfg: dict, arc: dict, boot: dict) -> str:
+    """boot 里带 meta（全量元数据）与 first_chunk（第一块摘要），直接内联首屏。
+
+    这样首屏只有一个 HTML 请求：不用等 style.css、app.js、list-index.json、
+    ex/0.json 四次串行往返。gzip 总量不变，但往返次数从 4 降到 1。
+    """
     site = cfg["site"]
     a, st = arc["author"], arc["stats"]
     records = arc["records"]
     per_page = site.get("per_page", 12)
-
-    # 首屏只给统计与板块表；摘要索引外置到 list-index.json，由前端拉取
     sections = arc["sections"]
     sec_chips = '<button class="chip on" data-sec="all">全部<span class="cnt">%d</span></button>' % len(records)
     for pos, sec in enumerate(sections):
@@ -339,14 +412,28 @@ def render_author(cfg: dict, arc: dict) -> str:
         "secs": [s["key"] for s in sections],
         "total": len(records),
         "perPage": per_page,
+        # 内联元数据：省掉 list-index.json 这一次往返
+        "rows": boot["meta"]["rows"],
+        "chunkSize": boot["meta"]["chunkSize"],
+        # 内联首块摘要：省掉 ex/0.json 这一次往返
+        "boot": boot["first_chunk"],
     }
     inline = (
         "<script>window.ARCHIVE="
         + json.dumps(data, ensure_ascii=False, separators=(",", ":"))
         + ";</script>"
     )
-    script = f'{inline}\n<script src="../assets/app.js"></script>'
-    return shell(cfg, f"{a['name']} {a['handle']} · {site['title']}", a["focus"], body, depth=1, extra_script=script)
+    appjs = (TEMPLATES / "app.js").read_text(encoding="utf-8")
+    script = f"{inline}\n<script>\n{appjs}\n</script>"
+    return shell(
+        cfg,
+        f"{a['name']} {a['handle']} · {site['title']}",
+        a["focus"],
+        body,
+        depth=1,
+        extra_script=script,
+        inline_assets=True,
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -379,19 +466,19 @@ def main(argv: list[str] | None = None) -> int:
     shutil.copy(TEMPLATES / "search.js", BUILD / "assets" / "search.js")
 
     (BUILD / "index.html").write_text(render_home(cfg, archives), encoding="utf-8")
-    (BUILD / "search.html").write_text(render_search(cfg, archives), encoding="utf-8")
     (BUILD / ".nojekyll").write_text("", encoding="utf-8")
 
     for arc in archives:
         slug = arc["author"]["slug"]
         out = BUILD / slug
         out.mkdir(exist_ok=True)
-        (out / "index.html").write_text(render_author(cfg, arc), encoding="utf-8")
-        # 全文按板块分片；摘要索引与检索正文都外置，页面体积与数据量解耦
+        # 全文按板块分片；摘要索引与检索正文都外置，页面体积与数据量解耦。
+        # 索引要在页面之前生成，因为首屏要把 meta + 首块摘要内联进去。
         info = build_shards(arc["records"], out, slug)
         arc["_shards"] = info["shards"]
-        build_list_index(arc["records"], arc["sections"], out)
+        idx_info = build_list_index(arc["records"], arc["sections"], out)
         build_search_text(arc["records"], out)
+        (out / "index.html").write_text(render_author(cfg, arc, idx_info), encoding="utf-8")
         for name in (
             f"{slug}_tweets.csv",
             f"{slug}_featured.csv",
@@ -401,7 +488,11 @@ def main(argv: list[str] | None = None) -> int:
             if src.exists():
                 shutil.copy(src, out / name)
 
+    # 检索索引先建，检索页要拿它预渲染首屏 20 条
     search_stats = build_site_search_index(archives, BUILD)
+    (BUILD / "search.html").write_text(
+        render_search(cfg, archives, search_stats["items"]), encoding="utf-8"
+    )
 
     report = {
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),

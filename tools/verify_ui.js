@@ -137,7 +137,16 @@ async function waitFor(p, expr, label, timeout = 8000) {
 
   // ---- 展开全文（分片懒加载）----
   await p.evaluate(`(function(){ var q=document.getElementById('q'); q.value=''; q.dispatchEvent(new Event('input',{bubbles:true})); })()`);
-  await wait(p, 500);
+  // paint() 要等 ensureChunks 回来才写 innerHTML，属于异步重绘。
+  // 固定在 500ms 后点按钮会点到马上被替换掉的旧节点，这里等状态回到「共 N 条」再操作。
+  await waitFor(
+    p,
+    `document.getElementById('result-stat').textContent.indexOf('共') === 0
+     && document.querySelectorAll('#list .tweet').length > 0`,
+    '清空检索后重绘完成',
+    12000
+  );
+  await wait(p, 400);
   const beforeLen = await p.evaluate(`document.querySelector('#list .tweet-body').textContent.length`);
   await p.evaluate(`document.querySelector('#list .toggle').click()`);
   await wait(p, 1500);
@@ -164,7 +173,15 @@ async function waitFor(p, expr, label, timeout = 8000) {
   // ---------- 检索页 ----------
   console.log('\n[跨作者检索页]');
   const s = await openPage(BASE + '/search.html?q=' + encodeURIComponent('止损'));
-  await waitFor(s, `document.querySelectorAll('#list .tweet').length > 0`, '检索页渲染', 9000);
+  // 首屏那 20 张卡是预渲染的静态内容，length>0 在关键词生效前就已经成立，
+  // 会误判成「已出结果」。必须等 stat 变成「命中 N 条」才算筛选完成。
+  await waitFor(
+    s,
+    `document.getElementById('result-stat').textContent.indexOf('命中') === 0
+     && document.querySelectorAll('#list .tweet').length > 0`,
+    '检索页渲染',
+    20000
+  );
   const sres = await s.evaluate(`(function(){
     return {
       stat: document.getElementById('result-stat').textContent,

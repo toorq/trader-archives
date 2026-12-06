@@ -1,10 +1,17 @@
 /* 作者站交互：筛选 / 检索 / 分页 / 展开全文
  *
  * 数据分四层，按需加载：
- *   list-index.json   元数据（列式），~64KB gzip，首屏加载
- *   ex/<n>.json       摘要分块，每块 200 条 ~14KB，按页取
+ *   window.ARCHIVE.rows + .boot  首屏内联（index.html 一次请求就够），
+ *                                .rows 是元数据列式数组，.boot 是第一块摘要
+ *   ex/<n>.json       摘要分块，每块 200 条 ~14KB，翻页才取后续块
  *   data/*.json       全文分片，点展开才拉
  *   search-text.json  检索正文，首次输入关键词才拉
+ *
+ * 为什么首屏要内联：实测同一条 GitHub Pages 连接在这台机器上耗时
+ * 在 1.1s–40s 之间抖动，接管握手的是代理，抖动来自链路本身。
+ * 首屏原本要串行 4 次往返（HTML → CSS/JS → list-index → ex/0），
+ * 合并成 1 次后 gzip 总量不变（约 87 KB），但撞上慢连接的机会少了 4 倍。
+ * list-index.json / ex/0.json 仍然生成，作为内联失败时的兜底。
  */
 (function () {
   var A = window.ARCHIVE;
@@ -25,7 +32,7 @@
 
   // 与 pipeline/shards.py 的 META_COLS 保持一致
   var C_ID = 0, C_GRADE = 1, C_SEC = 2, C_DATE = 3, C_CHARS = 4, C_LIKES = 5, C_VIEWS = 6;
-  var CHUNK = 200;
+  var CHUNK = A.chunkSize || 200;
 
   function esc(s) {
     return String(s).replace(/[&<>"]/g, function (c) {
@@ -136,17 +143,20 @@
   function paint() {
     if (!ready) return;
     var show = filtered.slice(0, state.page * A.perPage);
+    // 统计数字必须和卡片一起更新。之前 statEl 是同步写的、innerHTML 在
+    // Promise 里异步写，中间会有一帧「数字已变、卡片还是上一轮」的状态：
+    // 用户看到条数跳了但列表没动，快速点击还会点到马上被替换掉的旧节点。
     ensureChunks(show).then(function () {
       listEl.innerHTML = show.map(function (pair) { return card(pair[0], pair[1]); }).join('');
       emptyEl.style.display = filtered.length ? 'none' : 'block';
       moreEl.style.display = filtered.length > show.length ? 'inline-block' : 'none';
       moreEl.textContent = '加载更多（剩余 ' + (filtered.length - show.length) + '）';
+      if (statEl) {
+        statEl.textContent = (state.q || state.grade !== 'all' || state.sec !== 'all')
+          ? '命中 ' + filtered.length + ' / ' + recs.length + ' 条'
+          : '共 ' + recs.length + ' 条';
+      }
     });
-    if (statEl) {
-      statEl.textContent = (state.q || state.grade !== 'all' || state.sec !== 'all')
-        ? '命中 ' + filtered.length + ' / ' + recs.length + ' 条'
-        : '共 ' + recs.length + ' 条';
-    }
   }
 
   function render() {
@@ -261,17 +271,32 @@
   });
 
   // ---- 启动 ----
-  if (listEl) listEl.innerHTML = '<div class="empty">正在加载索引…</div>';
-  fetch('list-index.json')
-    .then(function (r) { return r.json(); })
-    .then(function (d) {
-      recs = d.rows || [];
-      if (d.labels) secLabels = d.labels;
-      if (d.chunkSize) CHUNK = d.chunkSize;
+  // 首屏数据已内联在 window.ARCHIVE 里：rows 是全量元数据，boot 是第 0 块摘要。
+  // 只有在内联缺失时才回落到 list-index.json / ex/0.json（老产物或异常情况）。
+  function boot() {
+    if (A.rows && A.rows.length) {
+      recs = A.rows;
+      if (A.boot && A.boot.items && A.boot.items.length) {
+        exData[0] = A.boot.items;
+      }
       ready = true;
       render();
-    })
-    .catch(function () {
-      if (listEl) listEl.innerHTML = '<div class="empty">索引加载失败，请刷新重试</div>';
-    });
+      return;
+    }
+    if (listEl) listEl.innerHTML = '<div class="empty">正在加载索引…</div>';
+    fetch('list-index.json')
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        recs = d.rows || [];
+        if (d.labels) secLabels = d.labels;
+        if (d.chunkSize) CHUNK = d.chunkSize;
+        ready = true;
+        render();
+      })
+      .catch(function () {
+        if (listEl) listEl.innerHTML = '<div class="empty">索引加载失败，请刷新重试</div>';
+      });
+  }
+
+  boot();
 })();

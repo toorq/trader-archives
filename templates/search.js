@@ -1,4 +1,9 @@
-/* 总站跨作者检索：索引从外部 JSON 懒加载，不再内联进 HTML */
+/* 总站跨作者检索
+ *
+ * 首屏的 20 张卡片由 build.py 预渲染进 HTML，打开页面不需要任何数据请求。
+ * 只有当用户真的输入关键词 / 切筛选 / 点加载更多时，才去拉 search-index.json
+ * （gzip 573 KB）。在此之前 searchPending 为 null，代表「还不需要全量索引」。
+ */
 
 (function () {
   var state = { q: '', author: 'all', grade: 'all', page: 1 };
@@ -8,7 +13,8 @@
   var moreEl = document.getElementById('more');
   var qEl = document.getElementById('q');
   var statEl = document.getElementById('result-stat');
-  var records = [];
+  var records = null;       // null = 索引尚未加载
+  var loading = null;       // 正在加载索引的 Promise
   var ready = false;
 
   function esc(s) {
@@ -57,17 +63,50 @@
     );
   }
 
+  // ---- 索引懒加载：真正需要过滤时才拉 ----
+  function ensureIndex() {
+    if (records) return Promise.resolve(records);
+    if (loading) return loading;
+    listEl.innerHTML = '<div class="empty">正在加载索引…</div>';
+    loading = fetch('search-index.json')
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        records = d.records || [];
+        ready = true;
+        return records;
+      })
+      .catch(function () {
+        records = [];
+        ready = true;
+        listEl.innerHTML = '<div class="empty">索引加载失败</div>';
+        return records;
+      });
+    return loading;
+  }
+
+  // 只有用户做了过滤动作才需要全量索引；纯首屏不触发
+  function needsIndex() {
+    return !!state.q || state.grade !== 'all' || state.author !== 'all' || state.page > 1;
+  }
+
   function render() {
-    if (!ready) return;
+    if (!needsIndex()) {
+      // 首屏：静态卡片已经在 HTML 里，什么都不用做
+      return;
+    }
+    if (!records) {
+      ensureIndex().then(render);
+      return;
+    }
     var rows = records.filter(match);
     var show = rows.slice(0, state.page * PER_PAGE);
     listEl.innerHTML = show.map(card).join('');
     emptyEl.style.display = rows.length ? 'none' : 'block';
     moreEl.style.display = rows.length > show.length ? 'inline-block' : 'none';
     moreEl.textContent = '加载更多（剩余 ' + (rows.length - show.length) + '）';
-    statEl.textContent = (state.q || state.grade !== 'all' || state.author !== 'all')
-      ? '命中 ' + rows.length + ' 条'
-      : '共 ' + rows.length + ' 条';
+    if (statEl) {
+      statEl.textContent = '命中 ' + rows.length + ' 条';
+    }
   }
 
   function bindChips(id, key) {
@@ -101,19 +140,9 @@
   if (init) {
     qEl.value = init;
     state.q = init.toLowerCase();
+    // 带关键词进来：静态首屏先撑着，同时开始拉索引
+    render();
   }
-
-  listEl.innerHTML = '<div class="empty">正在加载索引…</div>';
-  fetch('search-index.json')
-    .then(function (r) { return r.json(); })
-    .then(function (d) {
-      records = d.records || [];
-      ready = true;
-      render();
-    })
-    .catch(function () {
-      listEl.innerHTML = '<div class="empty">索引加载失败</div>';
-    });
 
   qEl.focus();
 })();
