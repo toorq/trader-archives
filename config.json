@@ -3,14 +3,14 @@
     "title": "Perp Archives",
     "subtitle": "实战交易员推文归档 · 语义分类知识库",
     "description": "自动抓取、去噪、语义分类并归档实战交易员的公开推文，生成可检索的静态知识库与全量数据湖。",
-    "base_url": "https://yourname.github.io/trader-archives/",
+    "base_url": "https://toorq.github.io/trader-archives/",
     "locale": "zh-CN",
     "theme": "dark",
     "per_page": 12,
     "owner": {
-      "name": "你的名字",
-      "handle": "@your_handle",
-      "url": "https://x.com/your_handle"
+      "name": "toorq",
+      "handle": "@toorq",
+      "url": "https://github.com/toorq"
     }
   },
   "authors": [
