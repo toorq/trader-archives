@@ -213,7 +213,7 @@ def render_home(cfg: dict, archives: list[dict]) -> str:
   <div class="section-matrix">{section_matrix}</div>
 </div></section>
 </main>"""
-    return shell(cfg, site["title"], site["description"], body, depth=0)
+    return shell(cfg, site["title"], site["description"], body, depth=0, inline_assets=True)
 
 
 def _fm(n: int) -> str:
@@ -316,7 +316,10 @@ def render_search(cfg: dict, archives: list[dict], items: list[dict] | None = No
 </div>
 </main>"""
 
-    script = '<script src="assets/search.js"></script>'
+    # 内联 search.js：首屏从 3 个请求降到 1 个。
+    # 这点体积（gzip ~1KB）换一次往返，在当前链路抖动下是划算的。
+    searchjs = (TEMPLATES / "search.js").read_text(encoding="utf-8")
+    script = f"<script>\n{searchjs}\n</script>"
     return shell(
         cfg,
         f"跨作者检索 · {site['title']}",
@@ -324,6 +327,7 @@ def render_search(cfg: dict, archives: list[dict], items: list[dict] | None = No
         body,
         depth=0,
         extra_script=script,
+        inline_assets=True,
     )
 
 
