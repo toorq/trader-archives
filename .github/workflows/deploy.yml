@@ -43,6 +43,12 @@ jobs:
         # 增量合并逻辑的回归测试：证明不会丢历史、不会重复、
         # upstream 分类不被覆盖。这四条都是曾经真实出过问题的地方。
 
+      - name: Browser collector parsing test
+        run: node tools/test_browser_collect.js
+        # 浏览器采集的解析层单测。只测纯函数（挖推文/取游标/字段映射），
+        # 不需要 Chrome、不需要登录、不联网，所以 CI 里能跑。
+        # 真正要连浏览器的部分只在本地用，CI 不碰。
+
       - name: Sanity check
         run: |
           test -f build/index.html || { echo "build/index.html 缺失"; exit 1; }

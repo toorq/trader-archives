@@ -580,12 +580,36 @@ def load_xapi(slug: str, author: dict, cfg: dict, incremental: bool = True) -> l
     return collected
 
 
-LOADERS = {"local": load_local, "twitterapi": load_twitterapi, "xapi": load_xapi}
+def load_browser(slug: str, author: dict, cfg: dict, incremental: bool = True) -> list[dict]:
+    """浏览器登录态采集。真实现放在 collect_browser.py —— 那里有 Node 和
+    Chrome 的依赖，混进这个纯标准库模块会让 CI 也得装浏览器。
+
+    延迟导入是为了让 CI 里 `import pipeline.collect` 不会因为缺 shutil.which
+    之类的问题提前失败（其实不会，但保持 collect.py 零额外依赖更干净）。
+    """
+    from .collect_browser import collect_via_browser
+
+    opts = cfg["collect"].get("browser", {})
+    return collect_via_browser(
+        slug,
+        author,
+        cfg,
+        max_pages=int(opts.get("max_pages", 30)),
+        cdp_port=str(opts.get("cdp_port", "") or ""),
+    )
+
+
+LOADERS = {
+    "local": load_local,
+    "twitterapi": load_twitterapi,
+    "xapi": load_xapi,
+    "browser": load_browser,
+}
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="采集并归一化推文")
-    parser.add_argument("--source", default=None, help="local | twitterapi | xapi")
+    parser.add_argument("--source", default=None, help="local | twitterapi | xapi | browser")
     parser.add_argument("--author", default=None, help="只处理指定 slug")
     parser.add_argument(
         "--full",

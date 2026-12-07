@@ -16,3 +16,12 @@ node_modules/
 # 编辑器
 .vscode/
 .idea/
+
+# 浏览器登录态。这里面有 X 的 auth_token，等于账号密码，
+# 一旦被提交就等于把账号交出去。绝对不要入库。
+.xprofile/
+*.xprofile
+
+# 本地抓取的原始产物（内容已合并进 inbox/<slug>.jsonl，
+# 这个只是本次抓取的快照，留作核对，不必入库）
+inbox/*_browser.jsonl

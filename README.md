@@ -68,6 +68,50 @@ X 在 2025 年把 API 从订阅制改成按量计费，两者差了一个数量�
 
 也支持 `.json`（数组，或 `{"tweets": [...]}`）和 `.csv`。
 
+### 方式 D：浏览器登录态抓取（免费）
+
+不需要 API key、不按条计费，用你自己的 X 账号登录态去抓。适合**只盯少数几个账号**的场景。
+
+**一次性准备**
+
+```bash
+npm install ws                 # 只有一个依赖
+node tools/xlogin.js           # 弹出浏览器窗口，人工登录一次
+```
+
+登录态存在 `.xprofile/` 目录里（已加入 `.gitignore`，**里面有 auth_token，等于账号密码，绝不要提交**）。之后每次抓取都复用这个 profile，X 自己刷新 cookie，不会因为手抄的字符串过期而失败。
+
+**抓取**
+
+```bash
+node tools/browser_collect.js --handle thankUcrypto --max-pages 30
+node tools/xlogin.js --check                     # 随时查登录态
+python -m pipeline.collect --source browser      # 或让流水线直接用这条路
+```
+
+抓到的原始文件是 `inbox/<slug>_browser.jsonl`，会自动归一化后合并进 `inbox/<slug>.jsonl`，和 API 路径共用同一套去重逻辑。
+
+**为什么这样设计**
+
+难点不是「怎么带 cookie」，而是 X 的 GraphQL 接口要三样东西：`auth_token` + `ct0` 两个 cookie、一个 `x-csrf-token` 头、以及**每个 query 各自的 queryId 和 features 组合**。这些 ID 随时轮换，硬编码就是给自己埋一个每几周要修一次的雷。
+
+所以这里的做法是让浏览器自己干活：
+
+1. 打开作者主页，等页面自己发出第一个 `UserTweets` 请求
+2. 记下那个请求的完整 URL（queryId、features、fieldToggles 全在里面）
+3. 在页面上下文里用 `fetch` 复用同一套参数，只换 cursor 往后翻
+
+cookie 由浏览器自动带，脚本完全不碰；queryId 每次运行现场捕获，不硬编码。翻页时随机间隔 1.2-2 秒，避免触发风控。
+
+**代价（必须知道）**
+
+- **用的是你的账号**。翻页过猛会触发限流，反复触发可能被临时锁定
+- **违反 X 服务条款**。个人归档风险可控，别拿这个做公开分发
+- 选择器和 GraphQL 结构会变，坏了要修（这是免费方案的固有成本）
+- 未登录时时间线**完全不加载**，脚本会明确报「未登录」并按 exit 3 退出，不会静默写空文件
+
+如果这些代价对你不划算，用方式 A 一年约 $1。两条路可以并存：日常用 API，偶尔用浏览器把某个人的历史补全。
+
 ## 代理
 
 本机访问 X 相关域名（`x.com` / `twitter.com` / `twitterapi.io` / `t.co`）必须走本地代理，配置在 `config.json`：
@@ -314,6 +358,7 @@ node tools/verify_profile.js               # 人物志链路：入口→页面�
 node tools/audit_layout.js                 # 量盒模型：裁切/越界/塌陷/行高
 node tools/shoot.js                        # 截图到 /tmp/shots，配合人工核对
 python tools/test_collect.py               # 采集层回归：增量合并/去重/原子写/代理判定
+node tools/test_browser_collect.js         # 浏览器采集解析层：挖推文/取游标/字段映射
 python tools/check_normalize.py            # 两种 API 的字段映射
 ```
 
