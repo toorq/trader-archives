@@ -353,7 +353,18 @@ def analyze_author(author: dict, cfg: dict, index, sections: list[dict]) -> dict
                 for rec in pool[allowed:]:
                     rec["grade"] = fallback
 
-    records.sort(key=lambda r: (r["grade"] != "S", r["grade"] != "A", -r["score"]))
+    # 排序策略按样本量分两档：
+    #   大样本（≥200 条）按 S→A→分数，让精选内容集中在前面，这是首屏该有的样子；
+    #   小样本（<200 条）按时间倒序，因为条数本来就少，「最新说了什么」比
+    #   「哪条分数高」更有信息量，否则 19 条里 14 条 S 会让时间线完全乱掉。
+    if len(records) >= 200:
+        records.sort(key=lambda r: (r["grade"] != "S", r["grade"] != "A", -r["score"]))
+    else:
+        # 同一天内保持输入文件里的原始顺序（时间只到分钟时排序键会打平，
+        # 不加稳定次序就会在同日记录之间随机跳动）
+        for _i, _r in enumerate(records):
+            _r["_src"] = _i
+        records.sort(key=lambda r: (r["created_at"], -r["_src"]), reverse=True)
     by_section: dict[str, list[dict]] = defaultdict(list)
     for rec in records:
         by_section[rec["section"]].append(rec)

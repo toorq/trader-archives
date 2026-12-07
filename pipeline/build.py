@@ -35,6 +35,13 @@ CSP = (
 )
 
 
+def fmt_chars(n: int) -> str:
+    """字数展示。少于 1 万字直接给原数，避免出现「0.1万」这种没信息量的读数。"""
+    if n < 10_000:
+        return f"{n}"
+    return f"{n / 10000:.1f}万"
+
+
 def esc(text: str) -> str:
     return (
         str(text)
@@ -139,7 +146,7 @@ def render_home(cfg: dict, archives: list[dict]) -> str:
         (None, s_count, "S 级精选"),
         (None, len(archives), "收录作者"),
         (None, total_models, "核心观点"),
-        (None, f"{total_chars / 10000:.1f}万", "总字数"),
+        (None, fmt_chars(total_chars), "总字数"),
     ]
     statbar = "".join(
         f'<div class="stat"><div class="n">{fmt_num(v) if isinstance(v, int) else v}</div>'
@@ -370,7 +377,7 @@ def render_author(cfg: dict, arc: dict, boot: dict) -> str:
             (st["s"], "S 级"),
             (st["a"], "A 级"),
             (st["b"], "B 级"),
-            (f"{st['chars'] / 10000:.1f}万", "总字数"),
+            (fmt_chars(st['chars']), "总字数"),
             (st["models"], "核心观点"),
         ]
     )
