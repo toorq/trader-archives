@@ -75,7 +75,7 @@ python -m pipeline.collect --source xapi --author 你的slug
 
 ```
 build/
-├── index.html              总站：统计看板 + 作者卡 + 板块总览 + 检索入口
+├── index.html              总站：统计头部 + 作者卡 + 板块总览 + 检索入口
 ├── search.html             跨作者检索：首屏 20 条预渲染，不预载全量索引
 ├── search-index.json       跨作者检索索引（用户真正搜索时才下载）
 ├── llms.txt                站点总索引，供 AI Agent 直取
@@ -83,6 +83,7 @@ build/
 ├── build-report.json       每次构建的统计快照
 └── <slug>/
     ├── index.html          作者站：观点模型 + 分类归档（首屏数据全内联）
+    ├── profile.html        人物志长文（有 content/profiles/<slug>.md 才产出）
     ├── list-index.json     元数据索引（已内联进 index.html，仅作兜底）
     ├── ex/<n>.json         摘要分块，翻页取后续块
     ├── search-text.json    检索正文，首次输入关键词才拉
@@ -119,6 +120,39 @@ search.html?q=资金费率
 
 索引只存摘要和检索用小写文本，不含全文。索引在根目录生成一份合并版 `search-index.json`（所有作者合在一起），`search.html` 直接拉它，作者名冗余进每条记录，前端不用回查。
 
+## 首页统计头部
+
+首页顶部是一块聚合看板，数据全部来自 `archive.json`，不额外读文件：
+
+- **主数字** —— 全站归档条数（带千分位，`2,880` 比 `2.9K` 更能看出规模）
+- **时间跨度** —— 全部作者里最早与最晚的推文日期
+- **KPI 行** —— 收录作者 / S 级精选 / 核心观点 / 主题板块 / 已归档字数
+- **分级构成** —— S/A/B/C 堆叠条 + 图例（条数与占比）。用堆叠而不是柱状，因为四项之和就是总量，堆叠能同时读出占比和绝对值
+- **逐年归档量** —— 柱状图，只画有数据的年份
+
+聚合逻辑集中在 `build.py` 的 `site_totals()`，`llms.txt` 也复用同一份口径，避免两处各算一遍算出不同的数。
+
+一个容易踩的坑：年份柱直接给 flex 子项写百分比高度会被 `flex-shrink` 压扁，导致 1637 条和 729 条的柱高比例失真（实测跑成 50:33 而不是 100:45）。所以柱子在独立的 `.ytrack` 轨道里定位，`tools/audit_layout.js` 会量实际像素高来防回归。
+
+## 人物志（作者长文）
+
+每位作者可以配一篇长文画像，覆盖**故事 / 性格 / 经历 / 交易策略**四块。原文是 Markdown，放在：
+
+```
+content/profiles/<slug>.md
+```
+
+构建时自动渲染成 `build/<slug>/profile.html`，并在三处挂入口：首页作者卡底部、作者页顶部按钮、`llms.txt`。
+
+设计取舍：
+
+- **用 Markdown 而不是直接写 HTML**。这类文字以后大概率要改（改数字、补一段、删掉不准确的说法），Markdown 改起来不用碰模板，GitHub 上还能直接看 diff。
+- **渲染器自己写**（`pipeline/md.py`，约 130 行）。为了一个静态站装一个 markdown 依赖不值得，而且第三方库的输出会带一堆用不上的标签属性。转换前先整体转义 HTML，产出的标签只可能来自渲染器本身，文章里写什么都不会注入脚本。
+- **缺文章不影响构建**。没有 md 就不产出 `profile.html`，入口也不显示——新增作者可以先上数据，文章慢慢补。
+- **引文必须可溯源**。两篇现有文章里每个数字和原话都标了日期，读者能按日期回作者页检索原文。`content/profiles/*.md` 里凡证据不足的地方直接写"证据不足"，不做补全。
+
+CI 会对每篇 md 检查是否真的产出了对应页面，并 grep 页面里有没有残留的 `**`（渲染漏转义的症状）。
+
 ## 体积与请求数优化
 
 参考站把推文全文内联进 HTML，单页能到 800 KB。这里按「首屏 / 翻页 / 展开 / 检索」四层切分，实测 2861 条真实数据：
@@ -146,8 +180,10 @@ search.html?q=资金费率
 
 | 页面 | 首屏请求数 | gzip | 首屏渲染耗时 |
 |---|---|---|---|
-| `index.html` | 1 | 5 KB | 562 ms |
+| `index.html` | 1 | 6 KB | 562 ms |
 | `thankucrypto/index.html` | 1 | 89 KB | 430 ms |
+| `thankucrypto/profile.html` | 1 | 13 KB | — |
+| `dotyyds1234/profile.html` | 1 | 10 KB | — |
 | `search.html` | 1 | 10 KB | 444 ms |
 | `search.html?q=止损` | 2 | 10 KB + 索引 | 880 ms |
 
@@ -175,6 +211,9 @@ python -m http.server 8788 --directory build &
 node tools/verify_ui.js                    # 作者站：筛选/检索/展开/分页
 node tools/verify_search.js                # 总站：跨作者检索
 node tools/verify_layout.js                # 溢出/重叠/亮暗主题
+node tools/verify_profile.js               # 人物志链路：入口→页面→返回
+node tools/audit_layout.js                 # 量盒模型：裁切/越界/塌陷/行高
+node tools/shoot.js                        # 截图到 /tmp/shots，配合人工核对
 python tools/check_normalize.py            # 两种 API 的字段映射
 ```
 

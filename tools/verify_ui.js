@@ -204,7 +204,15 @@ async function waitFor(p, expr, label, timeout = 8000) {
     return {
       cards: document.querySelectorAll('.author-card').length,
       secRows: document.querySelectorAll('.sec-row').length,
-      stats: Array.from(document.querySelectorAll('.statbar .stat')).map(e=>e.textContent),
+      // 首页统计头部改版成 .dash 之后，原来的 .statbar .stat 选择器已经取不到内容；
+      // 两个选择器都留着，改造中途或回滚时都不会静默变成空数组
+      stats: Array.from(document.querySelectorAll('.dash .dash-num, .dash .kpi, .statbar .stat'))
+        .map(e => {
+          const n = e.querySelector('.kpi-n, .n');
+          const l = e.querySelector('.kpi-l, .l');
+          const t = n && l ? n.textContent.trim() + ' ' + l.textContent.trim() : e.textContent;
+          return t.replace(/\s+/g, ' ').trim();
+        }),
       overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
     };
   })()`);

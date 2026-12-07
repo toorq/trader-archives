@@ -17,6 +17,7 @@ from pathlib import Path
 
 from .common import BUILD, DATA, ROOT, TEMPLATES, load_config, read_json, safe_slug
 from .llms import write_all as write_llms
+from .profile import load_profile, render_profile_body
 from .shards import (
     build_list_index,
     build_search_text,
@@ -134,29 +135,131 @@ def shell(
 """
 
 
+def site_totals(archives: list[dict]) -> dict:
+    """全站口径的聚合数字。首页统计头部与 llms.txt 都用这一份，避免两处各算一遍。"""
+    grades = {"S": 0, "A": 0, "B": 0, "C": 0}
+    years: dict[str, int] = {}
+    sec_keys: set[str] = set()
+    first, last = "", ""
+    for arc in archives:
+        st = arc["stats"]
+        grades["S"] += st["s"]
+        grades["A"] += st["a"]
+        grades["B"] += st["b"]
+        grades["C"] += max(0, st["total"] - st["s"] - st["a"] - st["b"])
+        for sec in arc["sections"]:
+            sec_keys.add(sec["key"])
+        for rec in arc["records"]:
+            y = rec["created_at"][:4]
+            if y:
+                years[y] = years.get(y, 0) + 1
+        fd, ld = st.get("first_date", ""), st.get("last_date", "")
+        if fd and (not first or fd < first):
+            first = fd
+        if ld and (not last or ld > last):
+            last = ld
+    return {
+        "total": sum(a["stats"]["total"] for a in archives),
+        "chars": sum(a["stats"]["chars"] for a in archives),
+        "models": sum(a["stats"]["models"] for a in archives),
+        "authors": len(archives),
+        "sections": len(sec_keys),
+        "grades": grades,
+        "years": dict(sorted(years.items())),
+        "first": first,
+        "last": last,
+    }
+
+
+def stats_header(t: dict) -> str:
+    """首页统计头部。
+
+    结构分三层：主数字 → 指标行 → 两条分布图（等级 / 年份）。
+    等级用堆叠条，因为四项之和就是总量，堆叠能同时表达占比和绝对值；
+    年份用柱状，因为要读的是"逐年归档量的形状"，占比没有意义。
+    """
+    total = t["total"]
+    grades = t["grades"]
+    span = ""
+    if t["first"] and t["last"]:
+        span = f"{fmt_date(t['first'])} – {fmt_date(t['last'])}"
+
+    # 等级堆叠条：宽度按占比，最小 1% 以免零星等级完全消失
+    bars = []
+    for g in ("S", "A", "B", "C"):
+        n = grades[g]
+        if not n:
+            continue
+        pct = n / total * 100 if total else 0
+        bars.append(
+            f'<span class="gbar-{g}" style="width:{max(pct, 0.8):.2f}%" '
+            f'title="{g} 级 {n} 条 · {pct:.1f}%"></span>'
+        )
+    legend = "".join(
+        f'<span class="gleg"><i class="gdot gbar-{g}"></i>{g} '
+        f'<b>{grades[g]:,}</b>'
+        f'<em>{grades[g] / total * 100:.0f}%</em></span>'
+        for g in ("S", "A", "B", "C")
+        if grades[g]
+    )
+
+    # 年份柱：只画有数据的年份，高度按峰值归一
+    years = t["years"]
+    peak = max(years.values()) if years else 1
+    ybars = "".join(
+        f'<div class="ycol" title="{y} 年 · {n} 条">'
+        f'<div class="ytrack"><span style="height:{max(6, round(n / peak * 100))}%"></span></div>'
+        f"<i>{y[2:]}</i></div>"
+        for y, n in years.items()
+    )
+
+    kpis = [
+        (fmt_num(t["authors"]), "收录作者"),
+        (fmt_num(grades["S"]), "S 级精选"),
+        (fmt_num(t["models"]), "核心观点"),
+        (fmt_num(t["sections"]), "主题板块"),
+        (fmt_chars(t["chars"]), "已归档字数"),
+    ]
+    kpi_html = "".join(
+        f'<div class="kpi"><div class="kpi-n">{v}</div><div class="kpi-l">{esc(l)}</div></div>'
+        for v, l in kpis
+    )
+
+    return f"""<div class="dash">
+  <div class="dash-main">
+    <div class="dash-num">{total:,}</div>
+    <div class="dash-cap">条推文已去重、分区、分级归档</div>
+    <div class="dash-span">{esc(span)}</div>
+  </div>
+  <div class="dash-kpis">{kpi_html}</div>
+  <div class="dash-charts">
+    <div class="dash-chart">
+      <div class="chart-h">分级构成<span>按 S / A / B / C 占比</span></div>
+      <div class="gbar">{''.join(bars)}</div>
+      <div class="glegend">{legend}</div>
+    </div>
+    <div class="dash-chart">
+      <div class="chart-h">逐年归档量<span>单位：条</span></div>
+      <div class="ybars">{ybars}</div>
+    </div>
+  </div>
+</div>"""
+
+
 def render_home(cfg: dict, archives: list[dict]) -> str:
     site = cfg["site"]
-    total = sum(a["stats"]["total"] for a in archives)
-    total_chars = sum(a["stats"]["chars"] for a in archives)
-    total_models = sum(a["stats"]["models"] for a in archives)
-    s_count = sum(a["stats"]["s"] for a in archives)
-
-    stats = [
-        ("total", total, "已归档推文"),
-        (None, s_count, "S 级精选"),
-        (None, len(archives), "收录作者"),
-        (None, total_models, "核心观点"),
-        (None, fmt_chars(total_chars), "总字数"),
-    ]
-    statbar = "".join(
-        f'<div class="stat"><div class="n">{fmt_num(v) if isinstance(v, int) else v}</div>'
-        f'<div class="l">{esc(l)}</div></div>'
-        for _, v, l in stats
-    )
+    totals = site_totals(archives)
 
     cards = []
     for arc in archives:
         a, st = arc["author"], arc["stats"]
+        # 有文章才显示入口，避免点了 404
+        prof = load_profile(a["slug"])
+        prof_link = (
+            f'<div class="profile-link">人物志 · {prof["minutes"]} 分钟读完 →</div>'
+            if prof
+            else ""
+        )
         cards.append(
             f"""<a class="author-card" href="{a['slug']}/index.html">
   <div class="author-head">
@@ -171,6 +274,7 @@ def render_home(cfg: dict, archives: list[dict]) -> str:
     <span>A <b>{st['a']}</b></span>
     <span>观点 <b>{st['models']}</b></span>
   </div>
+  {prof_link}
 </a>"""
         )
 
@@ -207,7 +311,7 @@ def render_home(cfg: dict, archives: list[dict]) -> str:
 </div></div>
 
 <div class="wrap">
-  <div class="statbar">{statbar}</div>
+  {stats_header(totals)}
 </div>
 
 <section class="block" id="authors"><div class="wrap">
@@ -384,11 +488,20 @@ def render_author(cfg: dict, arc: dict, boot: dict) -> str:
 
     date_range = f"{fmt_date(st['first_date'])} — {fmt_date(st['last_date'])}"
 
+    prof = load_profile(a["slug"])
+    prof_link = (
+        f'<a class="btn" href="profile.html" style="margin-top:16px;display:inline-block">'
+        f'阅读人物志 · {prof["minutes"]} 分钟</a>'
+        if prof
+        else ""
+    )
+
     body = f"""<main>
 <div class="hero"><div class="wrap">
   <div class="kicker"><a href="../index.html">← 全部作者</a> · {esc(date_range)}</div>
   <h1>{esc(a['name'])} <span style="font-size:16px;color:var(--text-3);font-family:var(--mono);font-weight:400">{esc(a['handle'])}</span></h1>
   <p class="lede">{esc(a['focus'])}</p>
+  {prof_link}
 </div></div>
 
 <div class="wrap"><div class="statbar">{statbar}</div></div>
@@ -489,6 +602,20 @@ def main(argv: list[str] | None = None) -> int:
         idx_info = build_list_index(arc["records"], arc["sections"], out)
         build_search_text(arc["records"], out)
         (out / "index.html").write_text(render_author(cfg, arc, idx_info), encoding="utf-8")
+        # 人物志：有 Markdown 才产出页面，入口在 render_author 里同步判断
+        prof = load_profile(slug)
+        if prof:
+            (out / "profile.html").write_text(
+                shell(
+                    cfg,
+                    f"{prof['title']} · {cfg['site']['title']}",
+                    f"{arc['author']['name']} 的人物画像与交易策略归纳",
+                    render_profile_body(arc, prof),
+                    depth=1,
+                    inline_assets=True,
+                ),
+                encoding="utf-8",
+            )
         for name in (
             f"{slug}_tweets.csv",
             f"{slug}_featured.csv",

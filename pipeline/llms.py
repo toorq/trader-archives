@@ -23,6 +23,13 @@ FIELDS = [
 ]
 
 
+def _words(n: int) -> str:
+    """字数口径。不足一万给原数，避免「约 0.1 万字」这种零信息量读数。"""
+    if n < 10_000:
+        return f"{n} 字"
+    return f"{n / 10000:.1f} 万字"
+
+
 def _field_table(rows: list[tuple[str, str]]) -> str:
     lines = ["| 字段 | 说明 |", "| --- | --- |"]
     lines += [f"| `{k}` | {v} |" for k, v in rows]
@@ -86,6 +93,12 @@ def build_manifest(cfg: dict, arc: dict) -> dict:
                 "format": "json",
                 "note": "全文分片索引，{板块key: [分片文件名]}",
             },
+            {
+                "path": f"{base}/{slug}/profile.html",
+                "format": "html",
+                "note": "人物志：故事 / 性格 / 经历 / 交易策略的长文归纳，含引文溯源",
+                "optional": True,
+            },
         ],
         "fields": {k: v for k, v in FIELDS},
     }
@@ -97,6 +110,22 @@ def render_llms(cfg: dict, arc: dict, manifest: dict) -> str:
     site = cfg["site"]
     base = site.get("base_url", "").rstrip("/")
     site_url = f"{base}/{slug}/" if base else f"{slug}/"
+
+    # 只有写过人物志的作者才列这一节，否则给出一个 404 链接
+    from .profile import has_profile  # 延迟导入：避免 llms ← profile ← common 的循环
+
+    profile_block = (
+        f"""## 人物志
+
+本站为该作者整理了一篇长文画像（故事 / 性格 / 经历 / 交易策略），
+所有引文均标注日期，可按日期在此归档中回溯原文：
+
+    {site_url}profile.html
+
+"""
+        if has_profile(slug)
+        else ""
+    )
 
     section_lines = "\n".join(
         f"| `{s['key']}` | {s['label']} | {s['count']} | {s['desc']} |"
@@ -113,12 +142,12 @@ def render_llms(cfg: dict, arc: dict, manifest: dict) -> str:
 > {a['focus']}
 
 这是对 {a['name']}（{a['handle']}）公开推文的整理归档，已去重、按主题分区、分级并抽取核心观点。
-共 {st['total']} 条推文（S 级 {st['s']} 条 / A 级 {st['a']} 条），总计约 {st['chars'] / 10000:.1f} 万字，
+共 {st['total']} 条推文（S 级 {st['s']} 条 / A 级 {st['a']} 条），总计约 {_words(st['chars'])}，
 时间跨度 {st['first_date'][:10]} 至 {st['last_date'][:10]}。
 
 在线站点：{site_url}
 
-## 数据获取
+{profile_block}## 数据获取
 
 如需机器读取，直接取以下文件，不需要解析页面：
 
@@ -171,7 +200,7 @@ def render_root_llms(cfg: dict, archives: list[dict], manifests: dict[str, dict]
 > {site['description']}
 
 本站在整理多位实战交易员的公开推文，统一去重、语义分区、分级并抽取核心观点。
-当前收录 {len(archives)} 位作者，共 {total} 条推文，约 {chars / 10000:.1f} 万字。
+当前收录 {len(archives)} 位作者，共 {total} 条推文，约 {_words(chars)}。
 
 在线站点：{base}/
 

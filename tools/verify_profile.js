@@ -1,0 +1,135 @@
+/* 人物志链路验证：入口 → 页面 → 返回，三条路径都要通。
+   顺带检查 HTML 里是否残留未渲染的 Markdown 标记（** / ## / > ）
+   和未转义的脚本，这两类是自写渲染器最容易出的错。
+*/
+const http = require('http');
+const WebSocket = require('ws');
+
+const PORT = 9333;
+const BASE = process.env.BASE || 'http://127.0.0.1:8000/build';
+
+function httpJson(path, method = 'GET') {
+  return new Promise((res, rej) => {
+    const req = http.request({ host: '127.0.0.1', port: PORT, path, method }, r => {
+      let b = '';
+      r.on('data', c => (b += c));
+      r.on('end', () => { try { res(JSON.parse(b)); } catch (e) { rej(new Error(b.slice(0, 300))); } });
+    });
+    req.on('error', rej);
+    req.end();
+  });
+}
+
+async function page(url) {
+  const t = await httpJson('/json/new?' + encodeURIComponent(url), 'PUT');
+  const ws = new WebSocket(t.webSocketDebuggerUrl, { perMessageDeflate: false });
+  await new Promise((r, j) => { ws.on('open', r); ws.on('error', j); });
+  let id = 0; const pending = new Map(); const errs = [];
+  ws.on('message', m => {
+    const msg = JSON.parse(m);
+    if (msg.id && pending.has(msg.id)) { pending.get(msg.id)(msg); pending.delete(msg.id); }
+    if (msg.method === 'Runtime.exceptionThrown') errs.push((msg.params.exceptionDetails.exception || {}).description || msg.params.exceptionDetails.text);
+  });
+  const send = (method, params = {}) => new Promise((res, rej) => {
+    const mid = ++id;
+    pending.set(mid, msg => msg.error ? rej(new Error(method + ':' + JSON.stringify(msg.error))) : res(msg.result));
+    ws.send(JSON.stringify({ id: mid, method, params }));
+  });
+  const evaluate = async expr => {
+    const r = await send('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true });
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.text);
+    return r.result.value;
+  };
+  const nav = async to => { await send('Page.navigate', { url: to }); await new Promise(r => setTimeout(r, 800)); };
+  await send('Runtime.enable'); await send('Page.enable');
+  await new Promise(r => setTimeout(r, 700));
+  return { evaluate, nav, errs, close: () => { ws.close(); httpJson('/json/close/' + t.id, 'PUT').catch(() => {}); } };
+}
+
+let pass = 0, fail = 0;
+const ok = m => { pass++; console.log('  ok  ' + m); };
+const bad = m => { fail++; console.log('  FAIL ' + m); };
+
+(async () => {
+  // 1) 首页 → 作者卡上的人物志入口
+  let p = await page(BASE + '/index.html');
+  const home = await p.evaluate(`({
+    links: [...document.querySelectorAll('.profile-link')].length,
+    href: [...document.querySelectorAll('a.author-card')].map(a=>a.getAttribute('href')),
+    dashNum: (document.querySelector('.dash-num')||{}).textContent,
+    dashCap: (document.querySelector('.dash-cap')||{}).textContent,
+    kpis: [...document.querySelectorAll('.kpi')].map(k=>k.querySelector('.kpi-n').textContent.trim()+':'+k.querySelector('.kpi-l').textContent.trim()),
+    legend: [...document.querySelectorAll('.gleg')].map(g=>g.textContent.replace(/\\s+/g,'')),
+    years: [...document.querySelectorAll('.ycol')].map(c=>c.title),
+  })`);
+  console.log('\n[首页统计头部]');
+  console.log('  主数字:', home.dashNum, '|', home.dashCap);
+  console.log('  KPI:', home.kpis.join('  '));
+  console.log('  等级图例:', home.legend.join(' '));
+  console.log('  年份:', home.years.join(' ; '));
+  home.links === 2 ? ok('两张作者卡都有人物志入口') : bad(`人物志入口数 ${home.links}`);
+  home.dashNum && home.dashNum.includes(',') ? ok('主数字带千分位 ' + home.dashNum) : bad('主数字格式 ' + home.dashNum);
+  home.kpis.length === 5 ? ok('KPI 5 项') : bad('KPI 数量 ' + home.kpis.length);
+  home.legend.length === 4 ? ok('等级图例 4 档') : bad('等级图例 ' + home.legend.length);
+  home.years.length === 6 ? ok('年份柱 6 根') : bad('年份柱 ' + home.years.length);
+  p.close();
+
+  // 2) 作者页 → 人物志按钮 → 返回
+  p = await page(BASE + '/thankucrypto/index.html');
+  const btn = await p.evaluate(`(() => {
+    const b = [...document.querySelectorAll('a.btn')].find(x=>x.textContent.includes('人物志'));
+    return b ? {text: b.textContent.trim(), href: b.getAttribute('href')} : null;
+  })()`);
+  console.log('\n[作者页入口]');
+  btn ? ok(`按钮 "${btn.text}" → ${btn.href}`) : bad('作者页缺少人物志按钮');
+
+  await p.nav(BASE + '/thankucrypto/profile.html');
+  const prof = await p.evaluate(`({
+    title: document.title,
+    h1: (document.querySelector('.profile-title')||{}).textContent,
+    meta: [...document.querySelectorAll('.profile-meta span')].map(s=>s.textContent.trim()),
+    h2: [...document.querySelectorAll('.prose h2')].map(h=>h.textContent),
+    li: document.querySelectorAll('.prose li').length,
+    bq: document.querySelectorAll('.prose blockquote').length,
+    raw: (document.querySelector('.prose').textContent.match(/\\*\\*|^##\\s|^>\\s/gm)||[]).length,
+    scripts: document.querySelectorAll('.prose script').length,
+    foot: (document.querySelector('.profile-foot a')||{}).textContent,
+    backHref: (document.querySelector('.profile-foot a')||{}).getAttribute('href'),
+  })`);
+  console.log('\n[人物志页面]');
+  console.log('  标题:', prof.h1);
+  console.log('  元信息:', prof.meta.join(' · '));
+  console.log('  小节:', prof.h2.join(' / '));
+  prof.raw === 0 ? ok('无残留 Markdown 标记') : bad(`残留标记 ${prof.raw} 处`);
+  prof.scripts === 0 ? ok('无注入脚本') : bad('文章内出现 script 标签');
+  prof.h2.length >= 5 ? ok(`小节 ${prof.h2.length} 个`) : bad('小节过少');
+  prof.bq >= 5 ? ok(`引用块 ${prof.bq} 个`) : bad(`引用块 ${prof.bq}`);
+  prof.li >= 8 ? ok(`列表项 ${prof.li} 个`) : bad(`列表项 ${prof.li}`);
+  prof.foot && prof.foot.includes('返回') ? ok('页脚返回链接：' + prof.foot.trim()) : bad('页脚返回链接缺失');
+
+  // 3) 返回链接真的能回到作者页
+  await p.nav(new URL(prof.backHref, BASE + '/thankucrypto/profile.html').href);
+  const back = await p.evaluate(`document.querySelector('h1').textContent`);
+  back.includes('allincrypto') ? ok('返回后落在作者页：' + back.trim().slice(0, 30)) : bad('返回后标题异常 ' + back);
+  p.close();
+
+  // 4) 第二位作者
+  p = await page(BASE + '/dotyyds1234/profile.html');
+  const p2 = await p.evaluate(`({
+    h1: (document.querySelector('.profile-title')||{}).textContent,
+    h2: document.querySelectorAll('.prose h2').length,
+    raw: (document.querySelector('.prose').textContent.match(/\\*\\*|^##\\s/gm)||[]).length,
+    meta: [...document.querySelectorAll('.profile-meta span')].map(s=>s.textContent.trim()),
+  })`);
+  console.log('\n[第二篇人物志]');
+  console.log('  标题:', p2.h1, '\n  元信息:', p2.meta.join(' · '));
+  p2.h2 >= 6 ? ok(`小节 ${p2.h2} 个`) : bad('小节过少 ' + p2.h2);
+  p2.raw === 0 ? ok('无残留 Markdown 标记') : bad('残留标记 ' + p2.raw);
+
+  // 5) 两页都不该有 JS 异常
+  [p].forEach(x => (x.errs.length ? bad('JS 错误: ' + x.errs[0]) : ok('无 JS 异常')));
+  p.close();
+
+  console.log(`\n通过 ${pass} / 失败 ${fail}`);
+  process.exit(fail ? 1 : 0);
+})().catch(e => { console.error('FAIL', e.message); process.exit(1); });

@@ -47,9 +47,24 @@ jobs:
           if grep -q 'assets/' build/index.html build/search.html build/thankucrypto/index.html; then
             echo "仍有页面引用 assets/，首屏请求数会回升"; exit 1
           fi
+          # 首页统计头部：缺了主数字或图表就等于改版回退了
+          grep -q 'class="dash"' build/index.html || { echo "首页统计头部缺失"; exit 1; }
+          grep -q 'class="dash-num"' build/index.html || { echo "统计头部主数字缺失"; exit 1; }
+          grep -q 'class="ytrack"' build/index.html || { echo "年份分布图缺失"; exit 1; }
+          # 有 Markdown 就必须有页面：防止加了文章但构建静默跳过
+          for f in content/profiles/*.md; do
+            [ -e "$f" ] || continue
+            slug=$(basename "$f" .md)
+            test -f "build/$slug/profile.html" || { echo "$slug 有人物志原文但没产出页面"; exit 1; }
+            # 渲染器若漏转义，页面里会出现裸露的 Markdown 标记
+            if grep -q '\*\*' "build/$slug/profile.html"; then
+              echo "$slug 人物志残留未渲染的 Markdown 粗体标记"; exit 1
+            fi
+          done
           echo "产物文件数: $(find build -type f | wc -l)"
           echo "作者页大小: $(du -h build/thankucrypto/index.html | cut -f1)"
           echo "首页大小: $(du -h build/index.html | cut -f1)"
+          echo "人物志大小: $(du -h build/thankucrypto/profile.html | cut -f1)"
 
       - uses: actions/configure-pages@v5
 

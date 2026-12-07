@@ -3,6 +3,9 @@ const http = require('http');
 const WebSocket = require('ws');
 
 const PORT = 9333;
+// 站点地址改成可配置：之前写死 8788，而 run.py --serve 实际监听 8000，
+// 脚本永远连不上目标页，四项检查全都报 Uncaught 却被当成了脚本自身的问题。
+const SITE = process.env.SITE || 'http://127.0.0.1:8000';
 const get = (p) => new Promise((res, rej) => {
   http.get({ host: '127.0.0.1', port: PORT, path: p }, (r) => {
     let b = ''; r.on('data', d => b += d); r.on('end', () => res(JSON.parse(b)));
@@ -35,7 +38,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const out = {};
 
   // 1) 首页板块矩阵与检索框
-  await send('Page.navigate', { url: 'http://127.0.0.1:8788/' });
+  await send('Page.navigate', { url: SITE + '/' });
   await sleep(1200);
   out.home = await ev(`(() => ({
     sectionRows: document.querySelectorAll('.sec-row').length,
@@ -45,7 +48,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   }))()`);
 
   // 2) 检索页初始状态
-  await send('Page.navigate', { url: 'http://127.0.0.1:8788/search.html' });
+  await send('Page.navigate', { url: SITE + '/search.html' });
   await sleep(1300);
   out.searchInitial = await ev(`(() => ({
     cards: document.querySelectorAll('.tweet').length,
@@ -78,16 +81,21 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   // 5) 叠加作者筛选
   out.authorFilter = await ev(`(() => {
     [...document.querySelectorAll('#grade-chips .chip')].find(x=>x.textContent.includes('全部')).click();
-    var c = [...document.querySelectorAll('#author-chips .chip')].find(x=>x.textContent.includes('阿岩'));
-    c.click();
+    // 取第二个作者 chip（第一个是「全部作者」）。原先写死了演示作者名「阿岩」，
+    // 换成真实作者后找不到节点，点 null 直接抛 Uncaught。
+    var chips = [...document.querySelectorAll('#author-chips .chip')].filter(x=>x.dataset.author!=='all');
+    // out 是脚本侧的变量，页面上下文里取不到，不能在 ev 的闭包里赋值
+    if (!chips.length) throw new Error('没有作者筛选 chip');
+    chips[0].click();
     return new Promise(res => setTimeout(() => res({
       cards: document.querySelectorAll('.tweet').length,
-      authors: [...new Set([...document.querySelectorAll('.author-tag')].map(a=>a.textContent))]
+      authors: [...new Set([...document.querySelectorAll('.author-tag')].map(a=>a.textContent))],
+      target: chips[0] ? chips[0].textContent.replace(/\s+/g,' ').trim() : ''
     }), 200));
   })()`);
 
   // 6) URL 带参进入
-  await send('Page.navigate', { url: 'http://127.0.0.1:8788/search.html?q=' + encodeURIComponent('资金费率') });
+  await send('Page.navigate', { url: SITE + '/search.html?q=' + encodeURIComponent('资金费率') });
   await sleep(1300);
   out.urlParam = await ev(`(() => ({
     inputValue: document.getElementById('q').value,
