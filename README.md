@@ -12,7 +12,7 @@ python run.py --clean          # 跑完整条流水线
 python run.py --serve          # 起本地预览 http://127.0.0.1:8000
 ```
 
-首次运行读取 `inbox/` 里的示例数据（3 位虚构作者、50 条推文），用来验证链路是否通。
+不配 API key 也能跑通全链路：采集层会读 `inbox/` 里已有的归档（当前两位作者共 3412 条），用来验证分析和构建是否正常。
 
 ## 四步流水线
 
@@ -25,11 +25,15 @@ python run.py --serve          # 起本地预览 http://127.0.0.1:8000
 
 ## 接入真实数据
 
-### 方式 A：第三方抓取 API（最省事）
+`config.json` 里 `collect.source` 当前是 **`twitterapi`**。采集层的行为是「有 key 就走 API，没有就回退本地文件」，所以不配 key 也能构建，只是内容不更新。
+
+### 方式 A：twitterapi.io（当前默认）
 
 ```bash
 export TWITTERAPI_IO_KEY=你的key       # Windows PowerShell: $env:TWITTERAPI_IO_KEY="..."
-python -m pipeline.collect --source twitterapi --author 你的slug
+python -m pipeline.collect                  # 增量，碰到已归档的推就停
+python -m pipeline.collect --author thankucrypto
+python -m pipeline.collect --full           # 全量重抓（换账号或怀疑断档时才用）
 ```
 
 首次拉取后会把结果缓存到 `inbox/<slug>.jsonl`，后续可离线重跑分析，不重复花钱。
@@ -41,8 +45,18 @@ export X_BEARER_TOKEN=你的token
 python -m pipeline.collect --source xapi --author 你的slug
 ```
 
-官方是**按返回资源数**计费（$0.005/条），所以适配器默认 `max_results=100` 拉满页，
-并带 `exclude=retweets` 省掉转推的额外费用。官方对同一 UTC 日内重复读取同一条推文不重复计费。
+官方是**按返回资源数**计费，所以适配器默认 `max_results=100` 拉满页，并带 `exclude=retweets` 省掉转推的额外费用。官方对同一 UTC 日内重复读取同一条推文不重复计费。
+
+### 成本对照
+
+X 在 2025 年把 API 从订阅制改成按量计费，两者差了一个数量级，这也是当前选 twitterapi.io 的原因：
+
+| | 单价 | 拉满 3393 条 | 每日增量（约 20 条） | 备注 |
+|---|---|---|---|---|
+| twitterapi.io | **$0.00015/条** | 约 $0.51 | 约 $0.003 | 按**返回**条数计费，单次最低 15 credits |
+| X 官方 v2 | $0.005/条 | 约 $17 | 约 $0.10 | 贵 33 倍；上限 300 万 Post reads/月 |
+
+按每日增量算，twitterapi.io 一年大约 $1，属于可以忽略的量级。真正的成本风险在**重复全量重抓** —— 这正是下面增量机制要解决的事。
 
 ### 方式 C：本地文件导入
 
@@ -54,6 +68,91 @@ python -m pipeline.collect --source xapi --author 你的slug
 
 也支持 `.json`（数组，或 `{"tweets": [...]}`）和 `.csv`。
 
+## 代理
+
+本机访问 X 相关域名（`x.com` / `twitter.com` / `twitterapi.io` / `t.co`）必须走本地代理，配置在 `config.json`：
+
+```json
+"collect": {
+  "proxy": "http://127.0.0.1:7890",
+  "proxy_hosts": ["twitter.com", "x.com", "twitterapi.io", "t.co"]
+}
+```
+
+采集层按**目标域名**决定是否代理，域名不在 `proxy_hosts` 里就直连 —— 这样只在必须绕的时候才绕，国内可直连的源不会白白多一跳。
+
+### 一个必须知道的坑：环境变量会被改写成死代理
+
+`export https_proxy=http://127.0.0.1:7890` 在本机的 shell 里**不可靠**：外层工具层会把 `HTTPS_PROXY` / `HTTP_PROXY` 覆盖成随机端口的地址（实测见过 `63774`、`62151`、`62583`），看起来像在走代理，实际上是连到一个没人监听的端口。
+
+典型症状：
+
+```
+# 走环境变量：TCP 连上了，然后卡死
+$ curl -sS https://api.x.com/2/
+curl: (35) schannel: failed to receive handshake, SSL/TLS connection failed
+
+# 显式指定 -x：一次就通
+$ curl -x http://127.0.0.1:7890 -sS -o /dev/null -w "%{http_code} %{time_total}s\n" https://www.google.com
+200 0.827s
+```
+
+所以本项目**不读环境变量里的代理**：
+
+```python
+# pipeline/collect.py
+def _opener(url: str, cfg: dict):
+    proxy = _proxy_for(url, cfg)          # 从 config.json 读，不看 env
+    handler = (urllib.request.ProxyHandler({"http": proxy, "https": proxy})
+               if proxy else urllib.request.ProxyHandler({}))   # 空 dict = 强制直连
+    return urllib.request.build_opener(handler)
+```
+
+`ProxyHandler({})` 是必须的。不给 handler 时 urllib 会自动读 `HTTPS_PROXY`，于是本可直连的请求反而被塞进死代理。
+
+排除代理配置后，直连失败的形态是 TCP 能建立但 TLS 被 reset —— `Connecting to 104.21.26.244:443` 之后 `Recv failure: Connection was reset`。这是 SNI 层阻断，不是网络不通，换代理即可。
+
+判断「代理通了没有」有个便宜的办法：请求 `https://api.x.com/2/`，返回 **404 就是好消息** —— 说明 TLS 握手成功、请求到达了 Twitter 的服务器，只是根路径没有 GET 路由。
+
+CI 上反而要把代理关掉：
+
+```yaml
+env:
+  COLLECT_PROXY: ""     # runner 在海外，不需要代理
+```
+
+`COLLECT_PROXY` 环境变量优先级高于 `config.json`，只为这一种场景存在 —— 不必为了 CI 去改配置文件再改回来。
+
+## 增量同步
+
+日常抓取是**增量**的：翻页时碰到已归档的推文 id 就停。这既省时间也省钱（按返回条数计费），通常翻 1-2 页就完事。
+
+```
+data/<slug>/sync-state.json    {"user_id": "...", "last_sync": "...", "count": 3393}
+```
+
+单独放一个文件而不是塞进 `inbox/`，是因为 `inbox/` 是数据、这个是同步元信息 —— 回滚数据时不该连带把游标弄乱。缓存 `user_id` 还能省掉每次用 `userName` 解析的开销，账号改名也不受影响。
+
+### 合并策略
+
+`inbox/<slug>.jsonl` 是**合并写入**，不是覆盖：
+
+- 以 `id` 为键，新推插入、旧推保留，按时间倒序落盘
+- 已经存在的记录只更新非空字段，互动量（阅读数会涨）能被刷新
+- **`upstream` 字段永远不覆盖**。这个字段是分析层/数据集给的人工分类（如 `06_mindset_and_copytrading`），重抓推文时拿不到，一旦被空值覆盖，整个板块分类会整片丢失
+- 0 条返回时不清空文件
+- 临时文件 + `Path.replace()` 原子写入，中途失败不会留下半个文件
+
+`raw.json` 每次从合并后的 `inbox` 重建全量，不直接写本次新抓的条目。否则增量模式下分析层拿到的语料会突然从 3393 条缩到个位数。
+
+这套逻辑有 9 个回归测试，CI 里会跑：
+
+```bash
+python tools/test_collect.py
+```
+
+其中最关键的一条是「已有 100 条、只来 3 条新推，合并后必须是 103 条」—— 最初的实现用 `"w"` 模式覆盖，这里会变成 3 条，也就是每次抓取都把历史冲掉。
+
 ## 配置
 
 全部在 `config.json`：
@@ -61,7 +160,7 @@ python -m pipeline.collect --source xapi --author 你的slug
 - **`authors`** —— 要收录的作者，`slug` 决定目录名，`handle` 用于生成原文链接
 - **`sections`** —— 板块分类体系。每个板块给一组 `keywords`，命中即归入该板块
 - **`grading`** —— 分级参数。分数 = 互动分位 ×45 + 内容厚度 ×30 + 主题聚焦 ×25
-- **`collect`** —— 抓取来源、分页上限、最短字数过滤
+- **`collect`** —— 抓取来源、分页上限、最短字数过滤、代理
 
 ### 分级会自动校准
 
@@ -195,9 +294,9 @@ CI 会对每篇 md 检查是否真的产出了对应页面，并 grep 页面里�
 2. Settings → Pages → Source 选 **GitHub Actions**
 3. 需要定时抓取就在 Settings → Secrets 加 `TWITTERAPI_IO_KEY`
 
-`.github/workflows/deploy.yml` 已配好：push 触发、每天定时重建、无 key 时自动回退到本地文件。
+`.github/workflows/deploy.yml` 已配好：push 触发、每天 09:17 UTC 定时重建、无 key 时自动回退到本地文件。CI 里会跑采集回归测试、产物完整性检查、人物志渲染检查，以及首屏请求数的门禁（页面里残留 `assets/` 引用会直接判失败）。
 
-> 没有 key 也能部署，只是内容不会自动更新。
+> 没有 key 也能部署，只是内容不会自动更新。runner 在海外，`COLLECT_PROXY` 已显式置空。
 
 ## 自检工具
 
@@ -214,10 +313,13 @@ node tools/verify_layout.js                # 溢出/重叠/亮暗主题
 node tools/verify_profile.js               # 人物志链路：入口→页面→返回
 node tools/audit_layout.js                 # 量盒模型：裁切/越界/塌陷/行高
 node tools/shoot.js                        # 截图到 /tmp/shots，配合人工核对
+python tools/test_collect.py               # 采集层回归：增量合并/去重/原子写/代理判定
 python tools/check_normalize.py            # 两种 API 的字段映射
 ```
 
 `verify_*.js` 需要 `npm install ws`。
+
+`test_collect.py` 是零依赖的 `unittest`，CI 也会跑。它覆盖的每一条都对应真实踩过的坑，改采集层之前先跑一遍。
 
 ## 注意
 

@@ -30,10 +30,18 @@ jobs:
       - name: Run pipeline
         env:
           TWITTERAPI_IO_KEY: ${{ secrets.TWITTERAPI_IO_KEY }}
+          # GitHub 的 runner 在海外，访问 X 不需要代理，这里显式置空。
+          # 本地跑才需要 127.0.0.1:7890（见 config.json 的 collect.proxy）。
+          COLLECT_PROXY: ""
         run: python run.py --clean
         # 采源由 config.json 的 collect.source 决定；
         # 有 TWITTERAPI_IO_KEY 时用 twitterapi，无 key 时回退到 inbox/ 本地 jsonl。
         # 本项目不需要第三方 Python 包，只用标准库。
+
+      - name: Collect regression test
+        run: python tools/test_collect.py
+        # 增量合并逻辑的回归测试：证明不会丢历史、不会重复、
+        # upstream 分类不被覆盖。这四条都是曾经真实出过问题的地方。
 
       - name: Sanity check
         run: |

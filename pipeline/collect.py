@@ -8,6 +8,12 @@
 用法：
   python -m pipeline.collect --source local
   python -m pipeline.collect --source twitterapi --author demo-perps
+
+关于代理（重要）：
+  本机访问 X 相关域名必须走 127.0.0.1:7890。但**不能依赖环境变量** ——
+  宿主工具层会把 https_proxy 改写成随机端口的死代理（实测见过 63774/
+  62151/62583），走环境变量会 TLS 握手失败。所以这里显式构造 ProxyHandler，
+  并且用 bypass_env 让 urllib 忽略环境变量里的代理设置。
 """
 
 from __future__ import annotations
@@ -40,6 +46,88 @@ CANONICAL_FIELDS = (
     "is_retweet",
 )
 
+# 走代理才能访问的主机。不加代理时这些域名会 TLS 被 reset 或超时。
+PROXY_HOSTS = ("twitter.com", "x.com", "twitterapi.io")
+
+DEFAULT_PROXY = "http://127.0.0.1:7890"
+
+
+def read_sync_state(slug: str) -> dict:
+    """增量同步状态：记录 user_id、上次同步时间、累计条数、最新一条 id。
+
+    单独放一个文件而不是塞进 inbox，是因为 inbox 是「数据」，
+    这个是「同步元信息」——回滚数据时不该连带把游标也弄乱。
+    """
+    path = DATA / slug / "sync-state.json"
+    if not path.exists():
+        return {}
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return {}
+
+
+def update_sync_state(slug: str, patch: dict) -> dict:
+    state = read_sync_state(slug)
+    state.update({k: v for k, v in patch.items() if v is not None})
+    write_json(DATA / slug / "sync-state.json", state)
+    return state
+
+
+def _proxy_for(url: str, cfg: dict) -> str:
+    """按目标域名决定是否走代理。返回空串表示直连。
+
+    配置里可用：
+      collect.proxy          —— 代理地址，空串表示不走代理
+      collect.proxy_hosts    —— 需要走代理的域名列表（覆盖默认）
+
+    环境变量 COLLECT_PROXY 优先级最高：CI 在海外的 runner 上没有本地代理，
+    需要能用环境变量把这个配置整个关掉，而不必改 config.json。
+    """
+    env_proxy = os.environ.get("COLLECT_PROXY")
+    conf = cfg["collect"].get("proxy", DEFAULT_PROXY) if env_proxy is None else env_proxy
+    if conf is False or conf == "" or conf == "0":
+        return ""
+    hosts = cfg["collect"].get("proxy_hosts") or PROXY_HOSTS
+    host = urllib.parse.urlparse(url).hostname or ""
+    if any(host == h or host.endswith("." + h) for h in hosts):
+        return str(conf)
+    return ""
+
+
+def _opener(url: str, cfg: dict):
+    """按目标 URL 构造 opener。
+
+    bypass_env=True 是关键：否则 urllib 会去读 HTTPS_PROXY，
+    而那个值在本机会被改写成死代理，导致本可直连的请求反而失败。
+    """
+    proxy = _proxy_for(url, cfg)
+    if proxy:
+        handler = urllib.request.ProxyHandler({"http": proxy, "https": proxy})
+    else:
+        handler = urllib.request.ProxyHandler({})
+    return urllib.request.build_opener(handler)
+
+
+def http_get(url: str, cfg: dict, headers: dict | None = None, timeout: int = 30) -> bytes:
+    """带代理判断的 GET。所有外部请求都走这里，便于统一控制代理行为。"""
+    req = urllib.request.Request(url, headers=headers or {"Accept": "application/json"})
+    opener = _opener(url, cfg)
+    with opener.open(req, timeout=timeout) as resp:
+        return resp.read()
+
+
+def http_post(url: str, cfg: dict, body: dict, headers: dict | None = None, timeout: int = 30) -> bytes:
+    """带代理判断的 POST。目前没有调用方 —— twitterapi.io 的实时流接口
+    （x_user_stream/add_user_to_monitor_tweet）是 POST，留着备用；
+    真接流式监控时记得一个 key 只能有一个 WebSocket 连接。"""
+    payload = json.dumps(body, ensure_ascii=False).encode("utf-8")
+    hdrs = {"Accept": "application/json", "Content-Type": "application/json"}
+    hdrs.update(headers or {})
+    req = urllib.request.Request(url, data=payload, headers=hdrs, method="POST")
+    opener = _opener(url, cfg)
+    with opener.open(req, timeout=timeout) as resp:
+        return resp.read()
 
 def _to_int(value, default: int = 0) -> int:
     if value is None or value == "":
@@ -157,7 +245,10 @@ def normalize_record(record: dict, slug: str, author: dict, cfg: dict) -> dict |
     return rec
 
 
-def load_local(slug: str, author: dict, cfg: dict) -> list[dict]:
+def load_local(slug: str, author: dict, cfg: dict, incremental: bool = False, quiet: bool = False) -> list[dict]:
+    """读取本地 inbox 文件。incremental 参数为签名统一而存在，本地源用不到
+    （读的就是已合并后的成品）。quiet=True 时不打印读取日志——
+    main 里重建 raw.json 时会二次调用，不打日志免得看起来像读了两次数据。"""
     candidates = [
         INBOX / f"{slug}.jsonl",
         INBOX / f"{slug}.json",
@@ -181,10 +272,12 @@ def load_local(slug: str, author: dict, cfg: dict) -> list[dict]:
         elif path.suffix == ".csv":
             with path.open("r", encoding="utf-8-sig", newline="") as f:
                 rows.extend(list(csv.DictReader(f)))
-        print(f"  ← 读取 {path.relative_to(INBOX.parent)}: {len(rows)} 条")
+        if not quiet:
+            print(f"  ← 读取 {path.relative_to(INBOX.parent)}: {len(rows)} 条")
         break
     else:
-        print(f"  ! 未找到 inbox/{slug}.jsonl|json|csv，跳过")
+        if not quiet:
+            print(f"  ! 未找到 inbox/{slug}.jsonl|json|csv，跳过")
         return []
 
     out = []
@@ -195,32 +288,78 @@ def load_local(slug: str, author: dict, cfg: dict) -> list[dict]:
     return out
 
 
-def load_twitterapi(slug: str, author: dict, cfg: dict) -> list[dict]:
+def load_twitterapi(slug: str, author: dict, cfg: dict, incremental: bool = True) -> list[dict]:
+    """twitterapi.io 的 user/last_tweets。
+
+    两个和文档对齐的关键点（原实现没对上）：
+      1. 官方每页**最多 20 条**，不是 100。原来 max_pages=20 只能拿 400 条，
+         而感谢作者有 3393 条，永远抓不全。现在按 20 条/页算，并把
+         max_pages 的语义说清楚：它是「最多翻多少页」。
+      2. 支持**提前停止**：翻到已经归档过的推文就停。这既省时间也省钱
+         （按返回条数计费，$0.15/千条），日常增量通常翻 1-2 页就完事。
+
+    文档建议用 userId 而不是 userName（更快更稳，改名也不影响），
+    所以先用 userName 解析一次 id 并缓存，之后都用 id。
+    """
     opts = cfg["collect"]["twitterapi_io"]
     key = os.environ.get(opts.get("api_key_env", "TWITTERAPI_IO_KEY"), "")
     if not key:
         print(f"  ! 缺少环境变量 {opts.get('api_key_env')}，回退到本地文件")
         return load_local(slug, author, cfg)
 
+    base = opts.get("endpoint", "https://api.twitterapi.io/twitter/user/last_tweets")
+    base = base.split("/twitter/user/")[0] if "/twitter/user/" in base else "https://api.twitterapi.io"
+    headers = {"X-API-Key": key, "Accept": "application/json"}
+
+    # 已归档的 id 集合：用于判断「抓到旧推了，可以停」
+    known: set[str] = set()
+    if incremental:
+        known = {str(r.get("id") or "") for r in _read_existing(slug)}
+        if known:
+            print(f"  · 已归档 {len(known)} 条，增量模式：遇到旧推即停")
+
     handle = author["handle"].lstrip("@")
+
+    # 缓存 userId，避免每次都用 userName 走搜索路径
+    state = read_sync_state(slug)
+    user_id = state.get("user_id") or ""
+
+    if not user_id:
+        try:
+            raw = http_get(
+                f"{base}/twitter/user/{urllib.parse.quote(handle)}",
+                cfg,
+                headers=headers,
+            )
+            info = json.loads(raw.decode("utf-8"))
+            user_id = str((info.get("data") or {}).get("id") or "")
+            if user_id:
+                print(f"  · 解析 userId={user_id}")
+        except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, ValueError) as exc:
+            print(f"  ! 解析 userId 失败: {exc}（继续用 userName）")
+
     collected: list[dict] = []
     cursor = ""
-    for page in range(opts.get("max_pages", 5)):
-        query = urllib.parse.urlencode(
-            {"userName": handle, "cursor": cursor, "includeReplies": "true"}
-        )
-        req = urllib.request.Request(
-            f"{opts['endpoint']}?{query}",
-            headers={"X-API-Key": key, "Accept": "application/json"},
-        )
+    per_page = int(opts.get("per_page", 20))
+    max_pages = int(opts.get("max_pages", 20))
+    reached_known = False
+
+    for page in range(max_pages):
+        params = {"includeReplies": "true"}
+        if user_id:
+            params["userId"] = user_id
+        else:
+            params["userName"] = handle
+        if cursor:
+            params["cursor"] = cursor
+        url = f"{base}/twitter/user/last_tweets?{urllib.parse.urlencode(params)}"
+
         try:
-            with urllib.request.urlopen(req, timeout=30) as resp:
-                payload = json.loads(resp.read().decode("utf-8"))
-        except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError) as exc:
+            payload = json.loads(http_get(url, cfg, headers=headers).decode("utf-8"))
+        except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, ValueError) as exc:
             print(f"  ! 请求失败（第 {page + 1} 页）: {exc}")
             break
 
-        # 响应信封：{status, data:{tweets:[...]}, has_next_page, next_cursor}
         node = payload.get("data")
         if isinstance(node, dict):
             tweets = node.get("tweets") or []
@@ -229,34 +368,134 @@ def load_twitterapi(slug: str, author: dict, cfg: dict) -> list[dict]:
         else:
             tweets = payload.get("tweets") or []
 
+        page_new = 0
         for tw in tweets:
+            rid = str(tw.get("id") or "")
+            if rid and rid in known:
+                reached_known = True
+                continue
             rec = normalize_record(tw, slug, author, cfg)
             if rec:
                 collected.append(rec)
-        print(f"  ← 第 {page + 1} 页: {len(tweets)} 条，累计有效 {len(collected)}")
+                page_new += 1
+
+        print(f"  ← 第 {page + 1} 页: {len(tweets)} 条，新增 {page_new}，累计 {len(collected)}")
 
         cursor = payload.get("next_cursor") or ""
         if not cursor or not payload.get("has_next_page"):
             break
+        if reached_known:
+            print("  · 已碰到归档边界，停止翻页")
+            break
         time.sleep(0.5)
 
-    # 落盘到 inbox，便于复用与 diff
-    _cache_to_inbox(slug, collected)
+    total = _merge_to_inbox(slug, collected) if collected else len(known)
+    update_sync_state(
+        slug,
+        {
+            "user_id": user_id,
+            "last_sync": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "total": total,
+            "newest_id": collected[0]["id"] if collected else state.get("newest_id", ""),
+        },
+    )
+    if not collected:
+        print("  · 没有新推文")
     return collected
 
 
-def _cache_to_inbox(slug: str, collected: list[dict]) -> None:
-    if not collected:
-        return
+
+def _read_existing(slug: str) -> list[dict]:
+    """读取已有 inbox 记录，用于增量合并。
+
+    这里只认 .jsonl（增量写入的目标格式）。.json/.csv 是用户手工导入的
+    一次性数据，合并时如果也读进来，会把它和 jsonl 里的重复条目混在一起，
+    反而需要额外的去重逻辑，所以不参与增量合并。
+    """
+    path = INBOX / f"{slug}.jsonl"
+    if not path.exists():
+        return []
+    rows: list[dict] = []
+    with path.open("r", encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                rows.append(json.loads(line))
+            except json.JSONDecodeError:
+                # 单行损坏不该让整次同步失败——跳过并计数
+                continue
+    return rows
+
+
+def _merge_to_inbox(slug: str, fresh: list[dict], stats: dict | None = None) -> int:
+    """增量合并写入 inbox/<slug>.jsonl，返回合并后总条数。
+
+    原来的实现是 "w" 模式直接覆盖，等于每次抓取都把历史全冲掉：
+    第一次抓到 400 条，第二次也只留 400 条，历史永久丢失。
+    现在改成「读旧 → 按 id 合并 → 原子替换」：
+
+      - 已存在的 id：保留旧的 upstream 分类（那是分析层的结果，重抓会丢），
+        但用新数据刷新互动量（点赞/转发会涨）
+      - 新 id：追加
+      - 输出按 created_at 倒序，便于人工检查
+
+    写入用临时文件 + replace，避免中途失败留下半个文件。
+    """
+    existing = _read_existing(slug)
+    by_id: dict[str, dict] = {}
+    for row in existing:
+        rid = str(row.get("id") or "")
+        if rid:
+            by_id[rid] = row
+
+    added = 0
+    refreshed = 0
+    for rec in fresh:
+        rid = str(rec.get("id") or "")
+        if not rid:
+            continue
+        prev = by_id.get(rid)
+        if prev is None:
+            by_id[rid] = rec
+            added += 1
+        else:
+            # 保留旧记录里的分类字段（upstream），其余用新值覆盖
+            merged = dict(prev)
+            for key, value in rec.items():
+                if key == "upstream" and prev.get("upstream"):
+                    continue
+                if value not in (None, "", [], {}):
+                    merged[key] = value
+            by_id[rid] = merged
+            refreshed += 1
+
+    if not by_id:
+        return 0
+
+    rows = sorted(
+        by_id.values(),
+        key=lambda r: (str(r.get("date") or r.get("created_at") or ""), str(r.get("id") or "")),
+        reverse=True,
+    )
+
     target = INBOX / f"{slug}.jsonl"
     target.parent.mkdir(parents=True, exist_ok=True)
-    with target.open("w", encoding="utf-8", newline="\n") as f:
-        for rec in collected:
+    tmp = target.with_suffix(".jsonl.tmp")
+    with tmp.open("w", encoding="utf-8", newline="\n") as f:
+        for rec in rows:
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
-    print(f"  ↳ 已缓存到 {target.relative_to(INBOX.parent)}")
+    tmp.replace(target)
+
+    print(f"  ↳ 合并写入 {target.relative_to(INBOX.parent)}：新增 {added}，刷新 {refreshed}，合计 {len(rows)}")
+    if stats is not None:
+        stats.update({"added": added, "refreshed": refreshed, "total": len(rows)})
+    return len(rows)
 
 
-def load_xapi(slug: str, author: dict, cfg: dict) -> list[dict]:
+
+def load_xapi(slug: str, author: dict, cfg: dict, incremental: bool = True) -> list[dict]:
     """X 官方 API v2：按 user id 取时间线。
 
     注意官方 API 是「按返回的资源数计费」，一页最多 100 条，
@@ -271,18 +510,15 @@ def load_xapi(slug: str, author: dict, cfg: dict) -> list[dict]:
     base = opts.get("base", "https://api.x.com/2")
 
     def call(path: str, params: dict) -> dict:
-        req = urllib.request.Request(
-            f"{base}{path}?{urllib.parse.urlencode(params)}",
-            headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
-        )
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            return json.loads(resp.read().decode("utf-8"))
+        url = f"{base}{path}?{urllib.parse.urlencode(params)}"
+        raw = http_get(url, cfg, headers={"Authorization": f"Bearer {token}"})
+        return json.loads(raw.decode("utf-8"))
 
     handle = author["handle"].lstrip("@")
     try:
         me = call(f"/users/by/username/{handle}", {"user.fields": "id"})
         user_id = (me.get("data") or {}).get("id")
-    except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError) as exc:
+    except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, ValueError) as exc:
         print(f"  ! 解析 user id 失败: {exc}")
         return load_local(slug, author, cfg)
 
@@ -290,8 +526,15 @@ def load_xapi(slug: str, author: dict, cfg: dict) -> list[dict]:
         print("  ! 未能解析到 user id，回退到本地文件")
         return load_local(slug, author, cfg)
 
+    known: set[str] = set()
+    if incremental:
+        known = {str(r.get("id") or "") for r in _read_existing(slug)}
+        if known:
+            print(f"  · 已归档 {len(known)} 条，增量模式：遇到旧推即停")
+
     collected: list[dict] = []
     token_next = None
+    reached_known = False
     for page in range(opts.get("max_pages", 5)):
         params = {
             "max_results": str(opts.get("max_results", 100)),
@@ -302,22 +545,38 @@ def load_xapi(slug: str, author: dict, cfg: dict) -> list[dict]:
             params["pagination_token"] = token_next
         try:
             payload = call(f"/users/{user_id}/tweets", params)
-        except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError) as exc:
+        except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, ValueError) as exc:
             print(f"  ! 请求失败（第 {page + 1} 页）: {exc}")
             break
 
         tweets = payload.get("data") or []
+        page_new = 0
         for tw in tweets:
+            rid = str(tw.get("id") or "")
+            if rid and rid in known:
+                reached_known = True
+                continue
             rec = normalize_record(tw, slug, author, cfg)
             if rec:
                 collected.append(rec)
-        print(f"  ← 第 {page + 1} 页: {len(tweets)} 条，累计有效 {len(collected)}")
+                page_new += 1
+        print(f"  ← 第 {page + 1} 页: {len(tweets)} 条，新增 {page_new}，累计 {len(collected)}")
         token_next = (payload.get("meta") or {}).get("next_token")
-        if not token_next:
+        if not token_next or reached_known:
             break
         time.sleep(0.3)
 
-    _cache_to_inbox(slug, collected)
+    total = _merge_to_inbox(slug, collected) if collected else len(known)
+    update_sync_state(
+        slug,
+        {
+            "user_id": str(user_id),
+            "last_sync": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "total": total,
+        },
+    )
+    if not collected:
+        print("  · 没有新推文")
     return collected
 
 
@@ -328,6 +587,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="采集并归一化推文")
     parser.add_argument("--source", default=None, help="local | twitterapi | xapi")
     parser.add_argument("--author", default=None, help="只处理指定 slug")
+    parser.add_argument(
+        "--full",
+        action="store_true",
+        help="全量重抓（默认增量：碰到已归档的推文就停）",
+    )
     args = parser.parse_args(argv)
 
     cfg = load_config()
@@ -341,18 +605,29 @@ def main(argv: list[str] | None = None) -> int:
     if args.author:
         authors = [a for a in authors if a["slug"] == args.author]
 
-    print(f"[collect] 来源={source}，作者 {len(authors)} 位")
-    total = 0
+    incremental = not args.full
+    print(f"[collect] 来源={source}，作者 {len(authors)} 位，模式={'增量' if incremental else '全量'}")
+
+    grand_total = 0
     for author in authors:
         slug = safe_slug(author["slug"])
         print(f"· {author['name']} ({author['handle']})")
-        records = loader(slug, author, cfg)
-        records.sort(key=lambda r: r["created_at"], reverse=True)
-        write_json(DATA / slug / "raw.json", records)
-        total += len(records)
-        print(f"  ✓ 有效 {len(records)} 条")
+        fresh = loader(slug, author, cfg, incremental=incremental)
 
-    print(f"[collect] 完成，共 {total} 条 → data/*/raw.json")
+        # raw.json 必须是「合并后的全量」，不能只写本次新抓的条目。
+        # 增量模式下 fresh 只有几条新推，直接写 raw.json 会把历史冲掉，
+        # 分析层拿到的语料会突然从 3393 条缩到个位数。
+        merged = load_local(slug, author, cfg, quiet=True)
+        if not merged:
+            merged = fresh
+        merged.sort(key=lambda r: r["created_at"], reverse=True)
+        write_json(DATA / slug / "raw.json", merged)
+        grand_total += len(merged)
+        # 措辞要中性：local 源是把归档原样读进来，API 无 key 时也会回退到这里，
+        # 一律说「新增」会让人以为每次都抓到了新内容。
+        print(f"  ✓ raw.json 现有 {len(merged)} 条（本次得到 {len(fresh)}，含最短字数过滤）")
+
+    print(f"[collect] 完成，共 {grand_total} 条 → data/*/raw.json")
     return 0
 
 

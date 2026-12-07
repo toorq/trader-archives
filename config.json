@@ -26,7 +26,7 @@
       "name": "憨巴龙王",
       "handle": "@dotyyds1234",
       "focus": "Hyperliquid 明牌巨鲸。BTC/QQQ 跨资产相对价值 + 跨平台对冲套利 + 期权卖方，公开链上仓位长期被市场当作观察样本",
-      "note": "数据来源：公开可核实的公开表态（Odaily 星球日报快讯、X 原帖截图）。本机网络对 x.com 存在 DNS 污染，无法抓取全量推文，本归档仅收录经媒体转述可溯源的观点，未做虚构补全"
+      "note": "数据来源：Odaily 星球日报快讯等经媒体转述可溯源的公开表态。x.com 已可经本地代理访问（见 collect.proxy），配上 TWITTERAPI_IO_KEY 后会自动补全其历史推文；当前样本仅 19 条，集中在 2026-11~12，人物志里已标注这个时间窗偏差"
     }
   ],
   "sections": [
@@ -236,19 +236,27 @@
     "min_chars": 24
   },
   "collect": {
-    "source": "local",
+    "source": "twitterapi",
     "twitterapi_io": {
       "endpoint": "https://api.twitterapi.io/twitter/user/last_tweets",
-      "max_pages": 20,
-      "api_key_env": "TWITTERAPI_IO_KEY"
+      "max_pages": 200,
+      "api_key_env": "TWITTERAPI_IO_KEY",
+      "per_page": 20
     },
     "x_api": {
       "base": "https://api.x.com/2",
-      "max_pages": 5,
+      "max_pages": 40,
       "max_results": 100,
       "bearer_env": "X_BEARER_TOKEN"
     },
     "strip_urls": false,
-    "min_chars": 24
+    "min_chars": 24,
+    "proxy": "http://127.0.0.1:7890",
+    "proxy_hosts": [
+      "twitter.com",
+      "x.com",
+      "twitterapi.io",
+      "t.co"
+    ]
   }
 }
