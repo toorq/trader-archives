@@ -132,8 +132,11 @@ def render_llms(cfg: dict, arc: dict, manifest: dict) -> str:
         for s in arc["sections"]
     )
 
+    # 溯源要给出可直接打开的 URL。只写 19 位推文 id 的话，人和模型都
+    # 没法核对——id 不是地址。url 从 records 里取，避免硬拼 handle。
+    rec_url = {r["id"]: r.get("url", "") for r in arc["records"]}
     model_lines = "\n".join(
-        f"- [{m['ref']}] {m['text']} → 溯源 `#{m['tweet_id']}`"
+        f"- [{m['ref']}] {m['text']} → {rec_url.get(str(m['tweet_id']), '#' + str(m['tweet_id']))}"
         for m in arc["models"][:12]
     ) or "- 暂无"
 

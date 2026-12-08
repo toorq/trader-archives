@@ -18,6 +18,7 @@ from pathlib import Path
 from .common import BUILD, DATA, ROOT, TEMPLATES, load_config, read_json, safe_slug
 from .llms import write_all as write_llms
 from .profile import load_profile, render_profile_body
+from . import systems
 from .shards import (
     build_list_index,
     build_search_text,
@@ -65,6 +66,27 @@ def fmt_date(iso: str) -> str:
     if not iso or len(iso) < 10:
         return "—"
     return iso[:10].replace("-", ".")
+
+
+def _model_src(model: dict, rec_url: dict[str, str], rec_date: dict[str, str]) -> str:
+    """观点卡的溯源行：日期 + 可点击的原文链接。
+
+    以前这里只输出「→ 溯源推文 #1957679508255130077」纯文本，读者拿着
+    19 位 id 没法核对——id 不是 URL，粘进浏览器也打不开。改成直接用
+    record 里存的 url。
+    """
+    tid = str(model.get("tweet_id") or "")
+    url = rec_url.get(tid, "")
+    date = fmt_date(rec_date.get(tid, ""))
+    label = "原文推文"
+    tail = f"{date} · " if date and date != "—" else ""
+    if not url:
+        # 找不到 url 时退回 id 文本，至少保留可追溯性
+        return f"→ {tail}溯源 #{esc(tid)}"
+    return (
+        f'→ {tail}<a href="{esc(url)}" target="_blank" rel="noopener noreferrer" '
+        f'class="src">{label} ↗</a>'
+    )
 
 
 def shell(
@@ -260,6 +282,12 @@ def render_home(cfg: dict, archives: list[dict]) -> str:
             if prof
             else ""
         )
+        sys_brief = systems.brief(a["slug"])
+        sys_block = (
+            f'<div class="sys-brief"><span class="sys-brief-k">交易系统</span>{esc(sys_brief)}</div>'
+            if sys_brief
+            else ""
+        )
         cards.append(
             f"""<a class="author-card" href="{a['slug']}/index.html">
   <div class="author-head">
@@ -268,6 +296,7 @@ def render_home(cfg: dict, archives: list[dict]) -> str:
     <div class="author-handle">{esc(a['handle'])}</div></div>
   </div>
   <div class="author-focus">{esc(a['focus'])}</div>
+  {sys_block}
   <div class="author-meta">
     <span>归档 <b>{st['total']}</b></span>
     <span>S <b>{st['s']}</b></span>
@@ -468,9 +497,13 @@ def render_author(cfg: dict, arc: dict, boot: dict) -> str:
         if grade_counts.get(g):
             grade_chips += f'<button class="chip" data-grade="{g}">{g} 级<span class="cnt">{grade_counts[g]}</span></button>'
 
+    # 模型卡片要给能直接点开的原文链接。id 从 records 里查而不是自己拼，
+    # 因为 handle 大小写、账号改名都会让硬拼的 URL 失效。
+    rec_url = {r["id"]: r.get("url", "") for r in records}
+    rec_date = {r["id"]: r.get("created_at", "") for r in records}
     models_html = "".join(
         f"""<div class="model"><span class="ref">{esc(m['ref'])}</span>{esc(m['text'])}
-<span class="sec">→ 溯源推文 #{esc(m['tweet_id'])}</span></div>"""
+<span class="sec">{_model_src(m, rec_url, rec_date)}</span></div>"""
         for m in arc["models"]
     ) or '<div class="empty">语料不足，暂未抽取到核心观点</div>'
 
@@ -505,6 +538,8 @@ def render_author(cfg: dict, arc: dict, boot: dict) -> str:
 </div></div>
 
 <div class="wrap"><div class="statbar">{statbar}</div></div>
+
+{systems.render(a['slug'], a['handle'], rec_date)}
 
 <section class="block"><div class="wrap">
   <h2>核心观点模型<span class="sub">从原推中抽取的判断句，可溯源</span></h2>

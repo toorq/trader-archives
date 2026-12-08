@@ -262,9 +262,49 @@ def build_rag_index(records: list[dict], meta: dict) -> dict:
     return {"version": 1, "author": meta, "doc_count": len(docs), "docs": docs}
 
 
+def _url_owner(url: str) -> str:
+    """从推文 URL 里取作者 handle；`/i/status/<id>` 这种简写返回空串。
+
+    `i` 是 X 的内部路由，会 307 到真实作者，所以看到它不能判为「别人的推文」。
+    """
+    m = re.search(r"x\.com/([^/]+)/status/", url or "")
+    if not m:
+        return ""
+    owner = m.group(1)
+    return "" if owner.lower() == "i" else owner
+
+
+def canon_url(url: str, handle: str) -> str:
+    """把 `/i/status/<id>` 补成 `/<handle>/status/<id>`。
+
+    搜索时间线返回的是简写 URL。简写虽然能跳转，但读者点开前看不到
+    是谁的推文，用在「溯源」场景里会让人怀疑归属。补齐后一目了然。
+    """
+    if "/i/status/" in (url or ""):
+        return re.sub(r"/i/status/", f"/{handle.lstrip('@')}/status/", url)
+    return url or ""
+
+
 def analyze_author(author: dict, cfg: dict, index, sections: list[dict]) -> dict:
     slug = safe_slug(author["slug"])
     raw = read_json(DATA / slug / "raw.json", []) or []
+
+    # 0) 归属过滤：只保留作者本人的推文。
+    #    X 的引用推文（quote）在 API 里既不是 retweet 也没有 "RT @" 前缀，
+    #    is_retweet 会是 false，肉眼也看不出来——所以只能靠 URL 上的作者名判断。
+    #    这一步必须在打分之前做，否则别人的高互动推文会挤进核心观点。
+    handle = author["handle"].lstrip("@")
+    total_raw = len(raw)
+    foreign = 0
+    kept: list[dict] = []
+    for rec in raw:
+        owner = _url_owner(rec.get("url", ""))
+        if owner and owner.lower() != handle.lower():
+            foreign += 1
+            continue
+        rec["url"] = canon_url(rec.get("url", ""), handle)
+        kept.append(rec)
+    raw = kept
 
     # 1) 去重：同文本归一化后只留互动最高的一条
     seen: dict[str, dict] = {}
@@ -376,6 +416,8 @@ def analyze_author(author: dict, cfg: dict, index, sections: list[dict]) -> dict
     stats = {
         "total": len(records),
         "dropped": dropped,
+        "foreign": foreign,
+        "raw_total": total_raw,
         "s": sum(1 for r in records if r["grade"] == "S"),
         "a": sum(1 for r in records if r["grade"] == "A"),
         "b": sum(1 for r in records if r["grade"] == "B"),
@@ -450,7 +492,8 @@ def main(argv: list[str] | None = None) -> int:
         summary.append({"slug": st, "author": out["author"]})
         print(
             f"· {out['author']['name']}: {st['total']} 条 "
-            f"(S {st['s']} / A {st['a']} / B {st['b']}) · 去重丢弃 {st['dropped']} · 模型 {st['models']}"
+            f"(S {st['s']} / A {st['a']} / B {st['b']}) · 去重丢弃 {st['dropped']} · "
+            f"剔除非本人 {st['foreign']} · 模型 {st['models']}"
         )
     print("[analyze] 完成 → data/<slug>/archive.json")
     return 0
