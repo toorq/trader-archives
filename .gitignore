@@ -25,3 +25,7 @@ node_modules/
 # 本地抓取的原始产物（内容已合并进 inbox/<slug>.jsonl，
 # 这个只是本次抓取的快照，留作核对，不必入库）
 inbox/*_browser.jsonl
+inbox/*_recent.jsonl
+
+# 手工摘录的旧数据备份（已被真实推文替代，留作核对）
+inbox/*.jsonl.bak
