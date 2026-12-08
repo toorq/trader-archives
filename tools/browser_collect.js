@@ -34,12 +34,19 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 
-let WebSocket;
-try {
-  WebSocket = require('ws');
-} catch {
-  console.error('缺少依赖 ws，请先运行: npm install ws');
-  process.exit(1);
+// ws 只在真正连浏览器时才需要。延迟加载是为了让 test_browser_collect.js
+// 能在没装 node_modules 的环境里 require 本文件（CI 就是这种情况）——
+// 顶层 require 会让纯函数单测因为缺依赖而直接崩掉。
+let WebSocket = null;
+function loadWs() {
+  if (WebSocket) return WebSocket;
+  try {
+    WebSocket = require('ws');
+    return WebSocket;
+  } catch {
+    console.error('缺少依赖 ws，请先运行: npm install ws');
+    process.exit(1);
+  }
 }
 
 const CDP_PORT = Number(process.env.CDP_PORT || 9222);
@@ -177,8 +184,9 @@ async function main() {
   }
   console.log(`[browser] 已连接 ${version.Browser}`);
 
+  const WS = loadWs();
   const tab = await cdp(`/json/new?${encodeURIComponent('about:blank')}`, 'PUT');
-  const ws = new WebSocket(tab.webSocketDebuggerUrl, { perMessageDeflate: false });
+  const ws = new WS(tab.webSocketDebuggerUrl, { perMessageDeflate: false });
   let msgId = 0;
   const pending = new Map();
   const send = (method, params) =>
