@@ -67,7 +67,7 @@ const bad = m => { fail++; console.log('  FAIL ' + m); };
   console.log('  KPI:', home.kpis.join('  '));
   console.log('  等级图例:', home.legend.join(' '));
   console.log('  年份:', home.years.join(' ; '));
-  home.links === 2 ? ok('两张作者卡都有人物志入口') : bad(`人物志入口数 ${home.links}`);
+  home.links === 3 ? ok('三张作者卡都有人物志入口') : bad(`人物志入口数 ${home.links}`);
   home.dashNum && home.dashNum.includes(',') ? ok('主数字带千分位 ' + home.dashNum) : bad('主数字格式 ' + home.dashNum);
   home.kpis.length === 5 ? ok('KPI 5 项') : bad('KPI 数量 ' + home.kpis.length);
   home.legend.length === 4 ? ok('等级图例 4 档') : bad('等级图例 ' + home.legend.length);
@@ -126,7 +126,22 @@ const bad = m => { fail++; console.log('  FAIL ' + m); };
   p2.h2 >= 6 ? ok(`小节 ${p2.h2} 个`) : bad('小节过少 ' + p2.h2);
   p2.raw === 0 ? ok('无残留 Markdown 标记') : bad('残留标记 ' + p2.raw);
 
-  // 5) 两页都不该有 JS 异常
+  // 5) 第三位作者：风无向
+  p = await page(BASE + '/web3feng/profile.html');
+  const p3 = await p.evaluate(`({
+    h1: (document.querySelector('.profile-title')||{}).textContent,
+    h2: document.querySelectorAll('.prose h2').length,
+    raw: (document.querySelector('.prose').textContent.match(/\\*\\*|^##\\s/gm)||[]).length,
+    meta: [...document.querySelectorAll('.profile-meta span')].map(s=>s.textContent.trim()),
+    bq: document.querySelectorAll('.prose blockquote').length,
+  })`);
+  console.log('\n[第三篇人物志]');
+  console.log('  标题:', p3.h1, '\n  元信息:', p3.meta.join(' · '));
+  p3.h2 >= 6 ? ok(`小节 ${p3.h2} 个`) : bad('小节过少 ' + p3.h2);
+  p3.raw === 0 ? ok('无残留 Markdown 标记') : bad('残留标记 ' + p3.raw);
+  p3.bq >= 15 ? ok(`引用块 ${p3.bq} 个`) : bad(`引用块 ${p3.bq}`);
+
+  // 6) 三页都不该有 JS 异常
   [p].forEach(x => (x.errs.length ? bad('JS 错误: ' + x.errs[0]) : ok('无 JS 异常')));
   p.close();
 
