@@ -84,24 +84,30 @@ node tools/xlogin.js           # 弹出浏览器窗口，人工登录一次
 **抓取**
 
 ```bash
-node tools/browser_collect.js --handle thankUcrypto --max-pages 30
-node tools/xlogin.js --check                     # 随时查登录态
-python -m pipeline.collect --source browser      # 或让流水线直接用这条路
+node tools/browser_collect.js --handle thankUcrypto              # 默认目标 2000 条
+node tools/browser_collect.js --handle thankUcrypto --target 500 # 只抓最近 500 条
+node tools/xlogin.js --check                                     # 随时查登录态
+python -m pipeline.collect --source browser                      # 或让流水线直接用这条路
 ```
 
-抓到的原始文件是 `inbox/<slug>_browser.jsonl`，会自动归一化后合并进 `inbox/<slug>.jsonl`，和 API 路径共用同一套去重逻辑。
+抓到的原始文件是 `inbox/<slug>_browser.jsonl`，会自动归一化后合并进 `inbox/<slug>.jsonl`，和 API 路径共用同一套去重逻辑。实测 500 条目标抓到 482 条可用推文，耗时约 3 分钟。
 
-**为什么这样设计**
+**为什么这样设计（三个被实测否掉的方案）**
 
-难点不是「怎么带 cookie」，而是 X 的 GraphQL 接口要三样东西：`auth_token` + `ct0` 两个 cookie、一个 `x-csrf-token` 头、以及**每个 query 各自的 queryId 和 features 组合**。这些 ID 随时轮换，硬编码就是给自己埋一个每几周要修一次的雷。
+一开始想的是「拦截一次请求，复用它的参数在页面里 fetch 翻页」，但实测直接 403。原因有两个：
 
-所以这里的做法是让浏览器自己干活：
+1. X 的时间线接口改名了。作者主页现在是 `UserOriginalsTimeline`，不是老的 `UserTweets`——按老名字匹配会一条都抓不到。
+2. 即使名字对了，X 还有 `x-client-transaction-id` 头，由浏览器 JS 动态计算、**一次性有效**。复用同一个值重放请求会 403，不是限流而是拒绝。
 
-1. 打开作者主页，等页面自己发出第一个 `UserTweets` 请求
-2. 记下那个请求的完整 URL（queryId、features、fieldToggles 全在里面）
-3. 在页面上下文里用 `fetch` 复用同一套参数，只换 cursor 往后翻
+再试「监听 `Network.responseReceived` 再 `getResponseBody`」，6 次里只有 1 次能拿到 body——X 的响应是流式的，`getResponseBody` 与缓冲区释放有竞争，大部分取到空串。
 
-cookie 由浏览器自动带，脚本完全不碰；queryId 每次运行现场捕获，不硬编码。翻页时随机间隔 1.2-2 秒，避免触发风控。
+最终方案：
+
+- **用 `Fetch` 域在 Response 阶段暂停**，完整取出 body 再放行。实测 6/6 全部拿到，因为暂停发生在缓冲区释放之前。
+- **翻页交给浏览器自己**：滚动到底，页面自然发出下一个请求，transaction-id 由浏览器自己算。全程不构造任何请求，所以不存在「参数对不上」的问题。
+- 响应体可能是 base64（200KB 以上的基本都是），用「是否以 `{` 开头」判断，不是猜长度。
+
+代价是慢（每次滚动等 2-4 秒渲染），换来的是零成本且无维护负担。
 
 **代价（必须知道）**
 
@@ -109,6 +115,7 @@ cookie 由浏览器自动带，脚本完全不碰；queryId 每次运行现场�
 - **违反 X 服务条款**。个人归档风险可控，别拿这个做公开分发
 - 选择器和 GraphQL 结构会变，坏了要修（这是免费方案的固有成本）
 - 未登录时时间线**完全不加载**，脚本会明确报「未登录」并按 exit 3 退出，不会静默写空文件
+- 如果某天突然抓不到东西，先看输出里有没有「全程没观察到时间线接口请求」。那说明 X 又改了接口名，改 `browser_collect.js` 里的正则即可（`UserTweets|UserOriginalsTimeline|UserMedia`）
 
 如果这些代价对你不划算，用方式 A 一年约 $1。两条路可以并存：日常用 API，偶尔用浏览器把某个人的历史补全。
 

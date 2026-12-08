@@ -259,9 +259,9 @@
       "t.co"
     ],
     "browser": {
-      "max_pages": 30,
+      "target": 2000,
       "cdp_port": 9222,
-      "note": "浏览器登录态采集。需先 node tools/xlogin.js 登录一次；不需要 API key，不计费。max_pages 每页约 20 条。"
+      "note": "浏览器登录态采集。需先 node tools/xlogin.js 登录一次；无需 API key、不计费。target 是希望抓到的条数，实际可能略多。"
     }
   }
 }

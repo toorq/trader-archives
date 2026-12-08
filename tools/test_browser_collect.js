@@ -14,27 +14,10 @@ const fs = require('fs');
 const path = require('path');
 const assert = require('assert');
 
-const SRC = path.join(__dirname, 'browser_collect.js');
-const src = fs.readFileSync(SRC, 'utf8');
-
-// 从源文件里抽出纯函数来测，避免为了可测性把脚本拆成多个模块。
-// 用正则截取 function 定义，配一个假的 module/exports 注入。
-function extract(name) {
-  const re = new RegExp(`function ${name}\\([\\s\\S]*?\\n\\}`);
-  const m = src.match(re);
-  if (!m) throw new Error(`在 browser_collect.js 里找不到 function ${name}`);
-  return m[0];
-}
-
-const sandbox = { exports: {} };
-new Function(
-  'module',
-  'exports',
-  `${extract('harvestTweets')}\n${extract('findCursor')}\n${extract('toRecord')}
-   module.exports = { harvestTweets, findCursor, toRecord };`
-)(sandbox, sandbox.exports);
-
-const { harvestTweets, findCursor, toRecord } = sandbox.exports;
+// browser_collect.js 本身已经 module.exports 了四个纯函数，
+// 直接 require 即可 —— 它用 require.main === module 保护了主流程，
+// 被 require 时不会真的去连浏览器。
+const { harvestTweets, findCursor, toRecord, decodeBody } = require('./browser_collect.js');
 
 // ---------- 构造贴近真实响应的数据 ----------
 
@@ -221,6 +204,45 @@ test('取不到 screen_name 时 url 为空（不拼出半截链接）', () => {
   const tw = mkTweet('1');
   tw.core = {};
   assert.strictEqual(toRecord(tw).url, '');
+});
+
+console.log('decodeBody');
+
+test('明文 JSON 原样返回', () => {
+  const plain = '{"data":{"x":1}}';
+  assert.strictEqual(decodeBody(plain), plain);
+});
+
+test('数组开头的明文也原样返回', () => {
+  const plain = '[{"a":1}]';
+  assert.strictEqual(decodeBody(plain), plain);
+});
+
+test('base64 响应被正确解码', () => {
+  // 实测 X 的大响应（200KB+）几乎都是 base64，不解码会解析失败
+  const plain = JSON.stringify({ data: { hello: '世界' } });
+  const b64 = Buffer.from(plain, 'utf8').toString('base64');
+  assert.strictEqual(decodeBody(b64), plain);
+});
+
+test('base64 解码后是合法 JSON', () => {
+  const b64 = Buffer.from('{"rest_id":"123"}', 'utf8').toString('base64');
+  assert.doesNotThrow(() => JSON.parse(decodeBody(b64)));
+});
+
+test('空输入返回空串而不是崩', () => {
+  assert.strictEqual(decodeBody(''), '');
+  assert.strictEqual(decodeBody(null), '');
+  assert.strictEqual(decodeBody(undefined), '');
+});
+
+test('前导空白不影响判断', () => {
+  const plain = '  {"a":1}';
+  assert.strictEqual(decodeBody(plain), plain);
+});
+
+test('乱码输入不抛异常（宁可返回原文）', () => {
+  assert.doesNotThrow(() => decodeBody('!!!not-base64!!!'));
 });
 
 // ---------- 汇总 ----------

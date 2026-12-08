@@ -50,7 +50,7 @@ def collect_via_browser(
     slug: str,
     author: dict,
     cfg: dict,
-    max_pages: int = 30,
+    target: int = 2000,
     cdp_port: str = "",
     profile: str = "",
 ) -> list[dict]:
@@ -75,8 +75,8 @@ def collect_via_browser(
         handle,
         "--out",
         str(out),
-        "--max-pages",
-        str(max_pages),
+        "--target",
+        str(target),
     ]
 
     env = dict(os.environ)
@@ -86,7 +86,10 @@ def collect_via_browser(
     if proxy:
         env["BROWSER_PROXY"] = str(proxy)
 
-    print(f"  · 浏览器采集 @{handle}（最多 {max_pages} 页）")
+    # 每条大约要 2-4 秒（滚动 + 等渲染），给足余量再超时。
+    # 超时只是放弃本次抓取，已抓到的页在子进程里会写文件，不会白跑。
+    budget = max(300, int(target / 4)) + 120
+    print(f"  · 浏览器采集 @{handle}（目标 {target} 条，超时上限 {budget}s）")
     try:
         proc = subprocess.run(
             cmd,
@@ -94,12 +97,12 @@ def collect_via_browser(
             env=env,
             capture_output=True,
             text=True,
-            timeout=max(120, max_pages * 20),
+            timeout=budget,
             encoding="utf-8",
             errors="replace",
         )
     except subprocess.TimeoutExpired:
-        print(f"  ! 浏览器采集超时（{max_pages * 20}s），回退到本地文件")
+        print(f"  ! 浏览器采集超时（{budget}s），回退到本地文件")
         from .collect import load_local
 
         return load_local(slug, author, cfg)

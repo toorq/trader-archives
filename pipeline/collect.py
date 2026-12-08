@@ -594,7 +594,7 @@ def load_browser(slug: str, author: dict, cfg: dict, incremental: bool = True) -
         slug,
         author,
         cfg,
-        max_pages=int(opts.get("max_pages", 30)),
+        target=int(opts.get("target", 2000)),
         cdp_port=str(opts.get("cdp_port", "") or ""),
     )
 
