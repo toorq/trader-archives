@@ -3,7 +3,7 @@ const http = require('http');
 const WebSocket = require('ws');
 
 const PORT = 9333;
-const BASE = process.env.BASE || 'http://127.0.0.1:8788';
+const BASE = process.env.BASE || 'http://127.0.0.1:8000';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 function httpJson(path, method = 'GET') {
@@ -57,7 +57,14 @@ function httpJson(path, method = 'GET') {
       width: w, height: h, deviceScaleFactor: 1, mobile,
     });
     await send('Page.navigate', { url: BASE + path });
+    // 等首屏卡片真正渲染出来再断言。固定 sleep 在数据量大的作者页不够用：
+    // web3feng 有 1869 条，1.8 秒时卡片还是 0，会误报「无内容渲染」。
     await sleep(1800);
+    for (let i = 0; i < 25; i++) {
+      const n = await ev(`document.querySelectorAll('.author-card, .tweet, .model').length`);
+      if (n > 0) break;
+      await sleep(400);
+    }
 
     const r = await ev(`(() => {
       const doc = document.documentElement;
@@ -94,6 +101,11 @@ function httpJson(path, method = 'GET') {
     await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
     await send('Page.navigate', { url: BASE + '/thankucrypto/index.html' });
     await sleep(1600);
+    for (let i = 0; i < 25; i++) {
+      const n = await ev(`document.querySelectorAll('#list .tweet').length`);
+      if (n > 0) break;
+      await sleep(400);
+    }
     const th = await ev(`(() => {
       const body = getComputedStyle(document.body);
       const card = document.querySelector('.tweet');

@@ -2,7 +2,7 @@
 const http = require('http');
 const WebSocket = require('ws');
 
-const BASE = process.env.BASE || 'http://127.0.0.1:8788';
+const BASE = process.env.BASE || 'http://127.0.0.1:8000';
 const PORT = 9333;
 
 function httpJson(path, method = 'GET') {

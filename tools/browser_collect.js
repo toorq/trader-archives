@@ -165,12 +165,13 @@ async function main() {
   const handle = arg('handle');
   if (!handle) {
     console.error(
-      '用法: node tools/browser_collect.js --handle <screen_name> [--target 2000] [--out 路径] [--stop-at <id>]'
+      '用法: node tools/browser_collect.js --handle <screen_name> [--target 2000] [--out 路径] [--stop-at <id>] [--max-idle 6]'
     );
     process.exit(1);
   }
   const target = Number(arg('target', 2000));
   const maxScrolls = Number(arg('max-scrolls', 400));
+  const maxIdle = Number(arg('max-idle', 6));
   const stopAt = arg('stop-at', '');
   const outPath = arg('out', path.join('inbox', `${handle.toLowerCase()}_browser.jsonl`));
 
@@ -330,9 +331,11 @@ async function main() {
       console.log(`  · 已达到目标 ${target} 条`);
       break;
     }
-    // 连续 6 轮无新增基本就是到底了（到底后还会有一两次空响应）
-    if (idle >= 6) {
-      console.log('  · 连续 6 轮无新增，判断已到底');
+    // 连续 N 轮无新增基本就是到底了（到底后还会有一两次空响应）。
+    // 有置顶推文的账号在首次滚动时容易误判：置顶那条会让时间线「跳回」，
+    // 页面高度短暂不变，几轮内看起来像到底。所以阈值可调，补抓历史时放大到 15。
+    if (idle >= maxIdle) {
+      console.log(`  · 连续 ${maxIdle} 轮无新增，判断已到底`);
       break;
     }
 

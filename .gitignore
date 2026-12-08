@@ -29,3 +29,8 @@ inbox/*_recent.jsonl
 
 # 手工摘录的旧数据备份（已被真实推文替代，留作核对）
 inbox/*.jsonl.bak
+
+# 按时间段分片抓取的中间文件（已合并进 inbox/<slug>.jsonl）
+inbox/*_seg_*.jsonl
+inbox/web3feng_o_*.jsonl
+inbox/_old_*/
