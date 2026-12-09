@@ -34,6 +34,13 @@
       "handle": "@Web3Feng",
       "focus": "2021 年入圈，靠 Coinlist 打新起家，长期做打新、空投积分与低风险套利；2025 年起高频输出币圈观察、杠杆教训与 A股/美股吐槽，2026 年主战场转向 AI 与美股",
       "note": "数据来源：作者登录态浏览器采集（搜索时间线按原创过滤 + 主页时间线按作者过滤），共 1869 条，跨度 2025-02 至 2026-12。2021-2024 年该账号只转推不原创，故无此段数据"
+    },
+    {
+      "slug": "aleabitoreddit",
+      "name": "Serenity 白毛股神",
+      "handle": "@aleabitoreddit",
+      "focus": "美籍匿名投资人，白发二次元头像，中文社区称「白毛股神」。以英文长文做 AI 供应链研究，主张「交易无人知晓的瓶颈」（trading unknown bottlenecks），专门挖光通信、InP 衬底、硅光、存储与数据中心上游那些产能受限、不可替代的环节。2026 年因点名 A股标的引发跨境吹票争议。自述 2026 年内收益 3612%，10 月公开过 -49.4% 的单月回撤",
+      "note": "数据来源：作者登录态浏览器采集的主页时间线，共 1983 条，跨度 2025-11 至 2026-12（账号 2025-11 才开始密集原创）。已剔除 295 条混入的他人引用推文。以英文为主，中文仅 33 条"
     }
   ],
   "sections": [
@@ -53,7 +60,14 @@
         "system",
         "framework",
         "playbook",
-        "setup"
+        "setup",
+        "thesis",
+        "methodology",
+        "process",
+        "rules",
+        "screen",
+        "valuation",
+        "framework for"
       ]
     },
     {
@@ -76,7 +90,17 @@
         "position size",
         "drawdown",
         "leverage",
-        "stop loss"
+        "stop loss",
+        "conviction",
+        "position sizing",
+        "hedge",
+        "hedging",
+        "concentration",
+        "volatility",
+        "risk management",
+        "trim",
+        "trimming",
+        "exposure"
       ]
     },
     {
@@ -98,7 +122,16 @@
         "exit",
         "take profit",
         "timing",
-        "breakout"
+        "breakout",
+        "accumulate",
+        "add",
+        "buy the dip",
+        "averaging",
+        "scale in",
+        "entry point",
+        "pullback",
+        "rerating",
+        "catalyst"
       ]
     },
     {
@@ -120,7 +153,13 @@
         "mindset",
         "discipline",
         "patience",
-        "psychology"
+        "psychology",
+        "narrative",
+        "sentiment",
+        "regret",
+        "humility",
+        "ego",
+        "stubborn"
       ]
     },
     {
@@ -142,7 +181,14 @@
         "funding",
         "basis",
         "liquidity",
-        "slippage"
+        "slippage",
+        "spread",
+        "volume",
+        "price action",
+        " float",
+        "options flow",
+        "short interest",
+        "borrow"
       ]
     },
     {
@@ -163,7 +209,13 @@
         "holder",
         "onchain",
         "airdrop",
-        "launchpad"
+        "launchpad",
+        "crypto",
+        "bitcoin",
+        "ethereum",
+        "stablecoin",
+        "token",
+        "defi"
       ]
     },
     {
@@ -181,7 +233,14 @@
         "反思",
         "review",
         "post-mortem",
-        "lesson"
+        "lesson",
+        "recap",
+        "what I got wrong",
+        "track record",
+        "lessons",
+        "backtest",
+        "post mortem",
+        "in hindsight"
       ]
     },
     {
@@ -200,7 +259,58 @@
         "仪表盘",
         "dashboard",
         "tool",
-        "script"
+        "script",
+        "screener",
+        "terminal",
+        "bloomberg",
+        "sec filing",
+        "10-K",
+        "transcript",
+        "channel check",
+        "concall"
+      ]
+    },
+    {
+      "key": "supply",
+      "label": "产业链与标的研究",
+      "desc": "产业链瓶颈、上游材料与元器件、个股基本面与标的点名",
+      "keywords": [
+        "产业链",
+        "上游",
+        "供应链",
+        "产能",
+        "扩产",
+        "瓶颈",
+        "卡脖子",
+        "衬底",
+        "光模块",
+        "硅光",
+        "磷化铟",
+        "存储",
+        "涨价",
+        "缺货",
+        "供应商",
+        "标的",
+        "个股",
+        "supply chain",
+        "bottleneck",
+        "chokepoint",
+        "substrate",
+        "InP",
+        "transceiver",
+        "optical",
+        "photonic",
+        "HBM",
+        "DRAM",
+        "NAND",
+        "capacity",
+        "wafer",
+        "foundry",
+        "packaging",
+        "shortage",
+        "pricing power",
+        "ticker",
+        "shareholder"
       ]
     },
     {
@@ -229,7 +339,16 @@
         "美联储",
         "港股",
         "加息周期",
-        "资本利得"
+        "资本利得",
+        "inflation",
+        "fed",
+        "tariff",
+        "rates",
+        "recession",
+        "GDP",
+        "CPI",
+        "sanctions",
+        "export control"
       ]
     }
   ],

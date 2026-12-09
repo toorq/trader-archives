@@ -100,6 +100,11 @@ jobs:
           done
           # 两份长文的入口必须并排出现，只挂一个就等于白写
           test "$(grep -c 'class="doc-links"' build/index.html)" -ge 1 || { echo "首页缺长文入口区"; exit 1; }
+          # 每位作者两张卡（人物志 + 交易系统），入口数应为作者数 × 2
+          author_n=$(python -c "import json;print(len(json.load(open('config.json'))['authors']))")
+          doc_n=$(grep -o 'class="profile-link"' build/index.html | wc -l)
+          [ "$doc_n" -eq $((author_n * 2)) ] || { echo "首页长文入口 $doc_n 个，应为 $((author_n * 2)) 个（${author_n} 位作者 × 2）"; exit 1; }
+          echo "作者 $author_n 位 · 长文入口 $doc_n 个"
           grep -q 'href="system.html"' build/thankucrypto/index.html || { echo "作者页缺交易系统入口"; exit 1; }
           echo "产物文件数: $(find build -type f | wc -l)"
           echo "作者页大小: $(du -h build/thankucrypto/index.html | cut -f1)"

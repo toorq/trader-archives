@@ -85,14 +85,16 @@ async function open(url, width = 1265, height = 900) {
   })()`);
   console.log('  入口:', home.links.join(' | '));
   console.log('  每卡入口数:', home.perCard.join(','), '| 卡高:', home.heights.join(','));
-  home.perCard.length === 3 && home.perCard.every(n => n === 2)
-    ? ok('三张卡都有 2 个长文入口') : bad('入口数 ' + home.perCard.join(','));
+  // 作者数不再是固定 3，按页面实际卡片数校验每卡 2 个入口
+  home.perCard.length >= 1 && home.perCard.every(n => n === 2)
+    ? ok(`${home.perCard.length} 张卡都有 2 个长文入口`) : bad('入口数 ' + home.perCard.join(','));
   home.links.some(t => t.includes('人物志')) && home.links.some(t => t.includes('交易系统'))
     ? ok('人物志 / 交易系统 两类入口都在') : bad('入口文案缺失');
   home.overlap.length === 0 ? ok('入口未与统计区重叠') : bad('重叠: ' + home.overlap.join(','));
   const hs = home.heights;
+  // 跨行也要等高：作者数为奇数时最后一行若不拉伸会明显更高
   Math.max(...hs) - Math.min(...hs) <= 2
-    ? ok(`三卡等高 ${hs[0]}px`) : bad(`卡高不一致 ${hs.join(',')}`);
+    ? ok(`${hs.length} 张卡等高 ${hs[0]}px`) : bad(`卡高不一致 ${hs.join(',')}`);
   p.errs.length ? bad('JS 错误: ' + p.errs[0]) : ok('无 JS 异常');
   p.close();
 

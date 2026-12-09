@@ -269,7 +269,9 @@ h1 { font-size: 34px; line-height: 1.25; font-weight: 600; letter-spacing: -.4px
 }
 
 /* ---------- 作者卡 ---------- */
-.author-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(318px, 1fr)); gap: 16px; }
+/* grid-auto-rows: 1fr 让「跨行」的卡片也等高 —— 默认每个隐式行按自身内容
+   定高，作者数是奇数时第二行会明显比第一行高，视觉上像排版出错。 */
+.author-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(318px, 1fr)); gap: 16px; grid-auto-rows: 1fr; }
 .author-card {
   background: var(--bg-elev); border: 1px solid var(--border-soft);
   border-radius: var(--radius); padding: 20px; display: flex; flex-direction: column;

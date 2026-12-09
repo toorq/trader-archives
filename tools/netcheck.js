@@ -2,7 +2,7 @@ const http=require('http'),WebSocket=require('ws');
 const PORT=9333;
 const gj=(p,m='GET')=>new Promise((res,rej)=>{const r=http.request({host:'127.0.0.1',port:PORT,path:p,method:m},x=>{let b='';x.on('data',c=>b+=c);x.on('end',()=>{try{res(JSON.parse(b))}catch(e){rej(e)}})});r.on('error',rej);r.end()});
 (async()=>{
-  for(const path of ['/index.html','/thankucrypto/profile.html','/thankucrypto/system.html','/dotyyds1234/system.html']){
+  for(const path of ['/index.html','/thankucrypto/profile.html','/thankucrypto/system.html','/dotyyds1234/system.html','/aleabitoreddit/profile.html','/aleabitoreddit/system.html']){
     const t=await gj('/json/new?'+encodeURIComponent('http://127.0.0.1:8000/build'+path),'PUT');
     const ws=new WebSocket(t.webSocketDebuggerUrl,{perMessageDeflate:false});
     await new Promise(r=>ws.on('open',r));

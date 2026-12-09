@@ -67,15 +67,16 @@ const bad = m => { fail++; console.log('  FAIL ' + m); };
     kpis: [...document.querySelectorAll('.kpi')].map(k=>k.querySelector('.kpi-n').textContent.trim()+':'+k.querySelector('.kpi-l').textContent.trim()),
     legend: [...document.querySelectorAll('.gleg')].map(g=>g.textContent.replace(/\\s+/g,'')),
     years: [...document.querySelectorAll('.ycol')].map(c=>c.title),
+    cards: document.querySelectorAll('a.author-card').length,
   })`);
   console.log('\n[首页统计头部]');
   console.log('  主数字:', home.dashNum, '|', home.dashCap);
   console.log('  KPI:', home.kpis.join('  '));
   console.log('  等级图例:', home.legend.join(' '));
   console.log('  年份:', home.years.join(' ; '));
-  // 3 位作者 × 2 份长文 = 6 个入口
-  home.links === 6 ? ok('三张卡共 6 个长文入口（人物志 + 交易系统）') : bad(`长文入口数 ${home.links}`);
-  home.hasSys === 3 ? ok('三张卡都有交易系统入口') : bad(`交易系统入口数 ${home.hasSys}`);
+  // 每位作者 × 2 份长文。作者数从页面动态取，新增作者时这里不该误报。
+  home.links === home.cards * 2 ? ok(`${home.cards} 张卡共 ${home.cards * 2} 个长文入口（人物志 + 交易系统）`) : bad(`长文入口数 ${home.links}，期望 ${home.cards * 2}`);
+  home.hasSys === home.cards ? ok(`${home.cards} 张卡都有交易系统入口`) : bad(`交易系统入口数 ${home.hasSys}，期望 ${home.cards}`);
   home.dashNum && home.dashNum.includes(',') ? ok('主数字带千分位 ' + home.dashNum) : bad('主数字格式 ' + home.dashNum);
   home.kpis.length === 5 ? ok('KPI 5 项') : bad('KPI 数量 ' + home.kpis.length);
   home.legend.length === 4 ? ok('等级图例 4 档') : bad('等级图例 ' + home.legend.length);
