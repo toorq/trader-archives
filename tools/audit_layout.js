@@ -154,6 +154,9 @@ const AUDIT = `(() => {
     ['home 768', `${BASE}/index.html`, 768, 1200],
     ['profile 1280', `${BASE}/thankucrypto/profile.html`, 1280, 1200],
     ['profile 390', `${BASE}/thankucrypto/profile.html`, 390, 1200],
+    ['system 1280', `${BASE}/thankucrypto/system.html`, 1280, 1200],
+    ['system 390', `${BASE}/thankucrypto/system.html`, 390, 1200],
+    ['system2 1280', `${BASE}/web3feng/system.html`, 1280, 1200],
   ];
   for (const [name, url, w, h] of targets) {
     const p = await page(url, w, h);

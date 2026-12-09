@@ -49,6 +49,17 @@ jobs:
         # 不需要 Chrome、不需要登录、不联网，所以 CI 里能跑。
         # 真正要连浏览器的部分只在本地用，CI 不碰。
 
+      - name: Verify quotes and sources
+        run: |
+          # 引文三轨校验。这三条都是曾经真实出过错的地方：
+          #   ① 块引用被改字（2.5M→2.5 M、杠杆→杠杠）
+          #   ② 日期与♥对不上（♥1124 实际是 ♥1126）
+          #   ③ 正文内嵌引号是把原文拆碎重拼的（前两轨抓不到这一类）
+          python tools/verify_sources.py
+          python tools/verify_systems.py
+          python tools/verify_profile_quotes.py --kind all
+          python tools/verify_profile_inline.py --kind all
+
       - name: Sanity check
         run: |
           test -f build/index.html || { echo "build/index.html 缺失"; exit 1; }
@@ -75,10 +86,26 @@ jobs:
               echo "$slug 人物志残留未渲染的 Markdown 粗体标记"; exit 1
             fi
           done
+          for f in content/systems/*.md; do
+            [ -e "$f" ] || continue
+            slug=$(basename "$f" .md)
+            test -f "build/$slug/system.html" || { echo "$slug 有交易系统原文但没产出页面"; exit 1; }
+            if grep -q '\*\*' "build/$slug/system.html"; then
+              echo "$slug 交易系统残留未渲染的 Markdown 粗体标记"; exit 1
+            fi
+            # 表格渲染器失效的症状：管道表格被当成段落原样吐出
+            if grep -q '|\s*---' "build/$slug/system.html"; then
+              echo "$slug 交易系统表格未渲染"; exit 1
+            fi
+          done
+          # 两份长文的入口必须并排出现，只挂一个就等于白写
+          test "$(grep -c 'class="doc-links"' build/index.html)" -ge 1 || { echo "首页缺长文入口区"; exit 1; }
+          grep -q 'href="system.html"' build/thankucrypto/index.html || { echo "作者页缺交易系统入口"; exit 1; }
           echo "产物文件数: $(find build -type f | wc -l)"
           echo "作者页大小: $(du -h build/thankucrypto/index.html | cut -f1)"
           echo "首页大小: $(du -h build/index.html | cut -f1)"
           echo "人物志大小: $(du -h build/thankucrypto/profile.html | cut -f1)"
+          echo "交易系统大小: $(du -h build/thankucrypto/system.html | cut -f1)"
 
       - uses: actions/configure-pages@v5
 

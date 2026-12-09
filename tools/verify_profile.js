@@ -1,6 +1,9 @@
 /* 人物志链路验证：入口 → 页面 → 返回，三条路径都要通。
    顺带检查 HTML 里是否残留未渲染的 Markdown 标记（** / ## / > ）
    和未转义的脚本，这两类是自写渲染器最容易出的错。
+
+   每位作者现在有两份长文（人物志 + 交易系统），首页卡片上并排两个入口，
+   所以这里一并检查两份都挂上了，避免只做了一份的情况被漏过。
 */
 const http = require('http');
 const WebSocket = require('ws');
@@ -54,7 +57,10 @@ const bad = m => { fail++; console.log('  FAIL ' + m); };
   // 1) 首页 → 作者卡上的人物志入口
   let p = await page(BASE + '/index.html');
   const home = await p.evaluate(`({
-    links: [...document.querySelectorAll('.profile-link')].length,
+    links: [...document.querySelectorAll('.doc-links .profile-link')].length,
+    hasSys: [...document.querySelectorAll('.doc-links')].filter(
+      d => [...d.querySelectorAll('.profile-link')].some(e => e.textContent.includes('交易系统'))
+    ).length,
     href: [...document.querySelectorAll('a.author-card')].map(a=>a.getAttribute('href')),
     dashNum: (document.querySelector('.dash-num')||{}).textContent,
     dashCap: (document.querySelector('.dash-cap')||{}).textContent,
@@ -67,7 +73,9 @@ const bad = m => { fail++; console.log('  FAIL ' + m); };
   console.log('  KPI:', home.kpis.join('  '));
   console.log('  等级图例:', home.legend.join(' '));
   console.log('  年份:', home.years.join(' ; '));
-  home.links === 3 ? ok('三张作者卡都有人物志入口') : bad(`人物志入口数 ${home.links}`);
+  // 3 位作者 × 2 份长文 = 6 个入口
+  home.links === 6 ? ok('三张卡共 6 个长文入口（人物志 + 交易系统）') : bad(`长文入口数 ${home.links}`);
+  home.hasSys === 3 ? ok('三张卡都有交易系统入口') : bad(`交易系统入口数 ${home.hasSys}`);
   home.dashNum && home.dashNum.includes(',') ? ok('主数字带千分位 ' + home.dashNum) : bad('主数字格式 ' + home.dashNum);
   home.kpis.length === 5 ? ok('KPI 5 项') : bad('KPI 数量 ' + home.kpis.length);
   home.legend.length === 4 ? ok('等级图例 4 档') : bad('等级图例 ' + home.legend.length);
@@ -77,11 +85,13 @@ const bad = m => { fail++; console.log('  FAIL ' + m); };
   // 2) 作者页 → 人物志按钮 → 返回
   p = await page(BASE + '/thankucrypto/index.html');
   const btn = await p.evaluate(`(() => {
-    const b = [...document.querySelectorAll('a.btn')].find(x=>x.textContent.includes('人物志'));
-    return b ? {text: b.textContent.trim(), href: b.getAttribute('href')} : null;
+    const bs = [...document.querySelectorAll('.btn-row a.btn')];
+    const b = bs.find(x=>x.textContent.includes('人物志'));
+    return { n: bs.length, text: b ? b.textContent.trim() : null, href: b ? b.getAttribute('href') : null };
   })()`);
   console.log('\n[作者页入口]');
-  btn ? ok(`按钮 "${btn.text}" → ${btn.href}`) : bad('作者页缺少人物志按钮');
+  btn.n === 2 ? ok('两个长文按钮并排') : bad(`按钮数 ${btn.n}`);
+  btn.href === 'profile.html' ? ok(`按钮 "${btn.text}" → ${btn.href}`) : bad('作者页缺少人物志按钮');
 
   await p.nav(BASE + '/thankucrypto/profile.html');
   const prof = await p.evaluate(`({

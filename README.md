@@ -234,6 +234,7 @@ build/
 └── <slug>/
     ├── index.html          作者站：观点模型 + 分类归档（首屏数据全内联）
     ├── profile.html        人物志长文（有 content/profiles/<slug>.md 才产出）
+    ├── system.html         交易系统长文（有 content/systems/<slug>.md 才产出）
     ├── list-index.json     元数据索引（已内联进 index.html，仅作兜底）
     ├── ex/<n>.json         摘要分块，翻页取后续块
     ├── search-text.json    检索正文，首次输入关键词才拉
@@ -286,22 +287,36 @@ search.html?q=资金费率
 
 ## 人物志（作者长文）
 
-每位作者可以配一篇长文画像，覆盖**故事 / 性格 / 经历 / 交易策略**四块。原文是 Markdown，放在：
+每位作者可以配两份长文，用途不同，入口并排摆放：
 
-```
-content/profiles/<slug>.md
-```
+| 长文 | 回答的问题 | 原文 | 产出 |
+|---|---|---|---|
+| 人物志 | 他是谁：故事 / 性格 / 经历 | `content/profiles/<slug>.md` | `build/<slug>/profile.html` |
+| 交易系统 | 他实际怎么下单：市场 / 优势 / 入场 / 仓位 / 出场 / 资金 / 失效条件 | `content/systems/<slug>.md` | `build/<slug>/system.html` |
 
-构建时自动渲染成 `build/<slug>/profile.html`，并在三处挂入口：首页作者卡底部、作者页顶部按钮、`llms.txt`。
+两者共用同一套加载与渲染（`pipeline/profile.py` 里的 `Kind` 描述差异点），在三处挂入口：首页作者卡底部、作者页顶部按钮行、`llms.txt`。两份长文的页脚还互相跳转——读者从「人物志」进来时，不该错过「交易系统」。
+
+写作纪律：交易系统长文里每一条规则都必须能在归档里找到原话，且原文里没有说的部分不许替他补全。`content/systems/` 下三篇都设了「矛盾与不可自证之处」一节，把自述前后不一致的地方列出来，不做调和。
 
 设计取舍：
 
 - **用 Markdown 而不是直接写 HTML**。这类文字以后大概率要改（改数字、补一段、删掉不准确的说法），Markdown 改起来不用碰模板，GitHub 上还能直接看 diff。
 - **渲染器自己写**（`pipeline/md.py`，约 130 行）。为了一个静态站装一个 markdown 依赖不值得，而且第三方库的输出会带一堆用不上的标签属性。转换前先整体转义 HTML，产出的标签只可能来自渲染器本身，文章里写什么都不会注入脚本。
-- **缺文章不影响构建**。没有 md 就不产出 `profile.html`，入口也不显示——新增作者可以先上数据，文章慢慢补。
-- **引文必须可溯源**。两篇现有文章里每个数字和原话都标了日期，读者能按日期回作者页检索原文。`content/profiles/*.md` 里凡证据不足的地方直接写"证据不足"，不做补全。
+- **缺文章不影响构建**。没有 md 就不产出对应页面，入口也不显示——新增作者可以先上数据，文章慢慢补。
+- **引文必须可溯源**。六篇长文里每个数字和原话都标了日期，读者能按日期回作者页检索原文。凡证据不足的地方直接写「证据不足」，不做补全。
+- **表格要能渲染**。渲染器最初只支持段落/标题/引用/列表，人物志里的经历表因此被当成普通段落吐在页面上（`| 阶段 | 时间 |...` 原样显示）。现已补上管道表格，容器 `.tbl` 负责窄屏横向滚动——5 列表格直接压扁会把每列挤成一列字。
 
 CI 会对每篇 md 检查是否真的产出了对应页面，并 grep 页面里有没有残留的 `**`（渲染漏转义的症状）。
+
+长文的引文校验有三轨，缺一轨都会漏：
+
+```bash
+python tools/verify_profile_quotes.py --kind all   # ① 块引用逐字 + ② 日期♥配对
+python tools/verify_profile_inline.py --kind all   # ③ 正文内嵌引号
+node   tools/verify_system_page.js                 # 页面链路、表格渲染、互跳
+```
+
+第三轨最关键也最容易被忽略：写作时最常犯的错是把原文拆碎重拼再套一对引号放进正文句子里，这种既不是块引用也没有日期，前两轨都抓不到。约定是**半角双引号只用于逐字原话**，转述与自造概念一律用中文引号——否则校验会被大量假阴性稀释。
 
 ## 体积与请求数优化
 
@@ -333,7 +348,7 @@ CI 会对每篇 md 检查是否真的产出了对应页面，并 grep 页面里�
 | `index.html` | 1 | 6 KB | 562 ms |
 | `thankucrypto/index.html` | 1 | 89 KB | 430 ms |
 | `thankucrypto/profile.html` | 1 | 13 KB | — |
-| `dotyyds1234/profile.html` | 1 | 10 KB | — |
+| `thankucrypto/system.html` | 1 | 16 KB | — |
 | `search.html` | 1 | 10 KB | 444 ms |
 | `search.html?q=止损` | 2 | 10 KB + 索引 | 880 ms |
 
@@ -362,6 +377,7 @@ node tools/verify_ui.js                    # 作者站：筛选/检索/展开/�
 node tools/verify_search.js                # 总站：跨作者检索
 node tools/verify_layout.js                # 溢出/重叠/亮暗主题
 node tools/verify_profile.js               # 人物志链路：入口→页面→返回
+node tools/verify_system_page.js           # 交易系统长文：入口并排→页面→互跳
 node tools/audit_layout.js                 # 量盒模型：裁切/越界/塌陷/行高
 node tools/shoot.js                        # 截图到 /tmp/shots，配合人工核对
 python tools/test_collect.py               # 采集层回归：增量合并/去重/原子写/代理判定

@@ -17,7 +17,7 @@ from pathlib import Path
 
 from .common import BUILD, DATA, ROOT, TEMPLATES, load_config, read_json, safe_slug
 from .llms import write_all as write_llms
-from .profile import load_profile, render_profile_body
+from .profile import load_profile, load_system, render_profile_body, render_system_body
 from . import systems
 from .shards import (
     build_list_index,
@@ -277,11 +277,18 @@ def render_home(cfg: dict, archives: list[dict]) -> str:
         a, st = arc["author"], arc["stats"]
         # 有文章才显示入口，避免点了 404
         prof = load_profile(a["slug"])
-        prof_link = (
-            f'<div class="profile-link">人物志 · {prof["minutes"]} 分钟读完 →</div>'
-            if prof
-            else ""
+        sysdoc = load_system(a["slug"])
+        # 两份长文并排：人物志讲「他是谁」，交易系统讲「他怎么下单」，
+        # 读者的用途完全不同，单给一个入口会让另一个永远没人点。
+        # 卡片整体就是一个 <a>，所以这里只写文案，不重复挂链接。
+        items = [(prof, "人物志"), (sysdoc, "交易系统")]
+        doc_links = "".join(
+            f'<div class="profile-link">{label} · {doc["minutes"]} 分钟读完 →</div>'
+            for doc, label in items
+            if doc
         )
+        if doc_links:
+            doc_links = f'<div class="doc-links">{doc_links}</div>'
         sys_brief = systems.brief(a["slug"])
         sys_block = (
             f'<div class="sys-brief"><span class="sys-brief-k">交易系统</span>{esc(sys_brief)}</div>'
@@ -303,7 +310,7 @@ def render_home(cfg: dict, archives: list[dict]) -> str:
     <span>A <b>{st['a']}</b></span>
     <span>观点 <b>{st['models']}</b></span>
   </div>
-  {prof_link}
+  {doc_links}
 </a>"""
         )
 
@@ -522,12 +529,16 @@ def render_author(cfg: dict, arc: dict, boot: dict) -> str:
     date_range = f"{fmt_date(st['first_date'])} — {fmt_date(st['last_date'])}"
 
     prof = load_profile(a["slug"])
-    prof_link = (
-        f'<a class="btn" href="profile.html" style="margin-top:16px;display:inline-block">'
-        f'阅读人物志 · {prof["minutes"]} 分钟</a>'
-        if prof
-        else ""
+    sysdoc = load_system(a["slug"])
+    btns = "".join(
+        f'<a class="btn" href="{href}">{label} · {doc["minutes"]} 分钟</a>'
+        for doc, label, href in (
+            (prof, "阅读人物志", "profile.html"),
+            (sysdoc, "交易系统拆解", "system.html"),
+        )
+        if doc
     )
+    prof_link = f'<div class="btn-row">{btns}</div>' if btns else ""
 
     body = f"""<main>
 <div class="hero"><div class="wrap">
@@ -637,15 +648,21 @@ def main(argv: list[str] | None = None) -> int:
         idx_info = build_list_index(arc["records"], arc["sections"], out)
         build_search_text(arc["records"], out)
         (out / "index.html").write_text(render_author(cfg, arc, idx_info), encoding="utf-8")
-        # 人物志：有 Markdown 才产出页面，入口在 render_author 里同步判断
-        prof = load_profile(slug)
-        if prof:
-            (out / "profile.html").write_text(
+        # 人物志 / 交易系统：有 Markdown 才产出页面，入口在 render_author 里同步判断
+        for doc, page, desc, renderer in (
+            (load_profile(slug), "profile.html",
+             f"{arc['author']['name']} 的人物画像与交易策略归纳", render_profile_body),
+            (load_system(slug), "system.html",
+             f"{arc['author']['name']} 的交易系统拆解", render_system_body),
+        ):
+            if not doc:
+                continue
+            (out / page).write_text(
                 shell(
                     cfg,
-                    f"{prof['title']} · {cfg['site']['title']}",
-                    f"{arc['author']['name']} 的人物画像与交易策略归纳",
-                    render_profile_body(arc, prof),
+                    f"{doc['title']} · {cfg['site']['title']}",
+                    desc,
+                    renderer(arc, doc),
                     depth=1,
                     inline_assets=True,
                 ),

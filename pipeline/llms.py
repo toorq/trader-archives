@@ -99,6 +99,12 @@ def build_manifest(cfg: dict, arc: dict) -> dict:
                 "note": "人物志：故事 / 性格 / 经历 / 交易策略的长文归纳，含引文溯源",
                 "optional": True,
             },
+            {
+                "path": f"{base}/{slug}/system.html",
+                "format": "html",
+                "note": "交易系统拆解：市场 / 优势 / 入场 / 仓位 / 出场 / 资金 / 失效条件，每条可溯源",
+                "optional": True,
+            },
         ],
         "fields": {k: v for k, v in FIELDS},
     }
@@ -112,7 +118,7 @@ def render_llms(cfg: dict, arc: dict, manifest: dict) -> str:
     site_url = f"{base}/{slug}/" if base else f"{slug}/"
 
     # 只有写过人物志的作者才列这一节，否则给出一个 404 链接
-    from .profile import has_profile  # 延迟导入：避免 llms ← profile ← common 的循环
+    from .profile import has_profile, has_system  # 延迟导入：避免 llms ← profile ← common 的循环
 
     profile_block = (
         f"""## 人物志
@@ -124,6 +130,20 @@ def render_llms(cfg: dict, arc: dict, manifest: dict) -> str:
 
 """
         if has_profile(slug)
+        else ""
+    )
+
+    system_block = (
+        f"""## 交易系统拆解
+
+另有一篇只讲「他实际怎么下单」的长文，以 市场 / 优势来源 / 入场 /
+仓位与杠杆 / 出场 / 资金管理 / 失效条件 七段为骨架展开，另附矛盾与
+不可自证之处、可执行清单。每条引文都标注原推日期与点赞数：
+
+    {site_url}system.html
+
+"""
+        if has_system(slug)
         else ""
     )
 
@@ -150,7 +170,7 @@ def render_llms(cfg: dict, arc: dict, manifest: dict) -> str:
 
 在线站点：{site_url}
 
-{profile_block}## 数据获取
+{profile_block}{system_block}## 数据获取
 
 如需机器读取，直接取以下文件，不需要解析页面：
 
