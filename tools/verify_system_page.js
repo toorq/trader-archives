@@ -15,7 +15,7 @@ const WebSocket = require('ws');
 
 const PORT = Number(process.env.CDP_PORT || 9333);
 const BASE = process.env.BASE || 'http://127.0.0.1:8000';
-const SLUGS = ['thankucrypto', 'dotyyds1234', 'web3feng', 'aleabitoreddit', 'blknoiz06'];
+const SLUGS = ['thankucrypto', 'dotyyds1234', 'web3feng', 'aleabitoreddit', 'blknoiz06', 'jason60704294'];
 
 let pass = 0, fail = 0;
 const ok = (m) => { pass++; console.log('  ok  ' + m); };

@@ -337,7 +337,12 @@ def extract_models(records: list[dict], limit: int = 24, per_section: int = 4) -
     )
     picked.extend(rest[: max(0, limit - len(picked))])
     picked.sort(key=lambda m: (score(m), len(m["text"])), reverse=True)
-    return picked[:limit]
+    # 收敛上限：模型数不该逼近语料总量。
+    # limit=24 是为高产作者设的固定值，遇到低频作者就会失控——
+    # 实测 Jason60704294 只有 29 条合格语料，却抽出 24 个「核心观点」，
+    # 等于把整份归档摊开当精选，页面失去筛选意义。改成最多取语料的三分之一。
+    cap = max(6, min(limit, len(records) // 3))
+    return picked[:cap]
 
 
 def build_rag_index(records: list[dict], meta: dict) -> dict:

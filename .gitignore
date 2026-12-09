@@ -40,3 +40,10 @@ inbox/_seg/
 _seg/
 # 搜索时间线的单次快照（内容已合并，仅留作核对）
 inbox/*_search.jsonl
+
+# 采集探针与合并中间文件（内容已并入 inbox/<slug>.jsonl）
+inbox/_probe_*.jsonl
+inbox/*_seg.jsonl
+
+# 单人收录的临时工作目录（采集脚本/分段数据，一次性）
+_jason/
