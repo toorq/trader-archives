@@ -38,6 +38,71 @@ OPINION_MARKERS = (
     "说白了", "换句话说", "真正的", "只有", "一定不能", "铁律", "原则",
 )
 
+# 英文观点标记。缺了这一段时，纯英文语料只能靠「句子里有数字」这一条
+# 通过筛选，结果抽出来的全是 "how tf is crypto dead" / "so $CRCL is 10x"
+# 这类随口反问——它们带数字，但不是可复用的判断。英文推文在 X 上占大头，
+# 这个缺口会影响所有英文作者，不只是某一个人。
+#
+# 注意这一组只放**强判断**句式。早期版本把 "must " / "should " / "need to " /
+# "the real " 也当标记，结果疑问句照样通过（"what should we do more/less of?"），
+# 抽出来 24 条里一大半是问句。这几个词在英文里既是判断词也是提问词，不能靠它
+# 区分陈述和发问，判断是否为问句必须交给 _RE_QUESTION_LEAD 与句末问号去做。
+OPINION_MARKERS_EN = (
+    # 第一人称判断：作者在表明自己的立场
+    "i think", "i believe", "i'd argue", "i would argue", "in my view",
+    "i've found", "ive found", "i have found", "i pay", "i started", "i want",
+    "i have a thesis", "i don't think", "i do not think", "i'm convinced",
+    # 断言式定性
+    "the key is", "the point is", "the truth is", "the biggest", "the strongest",
+    "the hardest", "the problem with", "the issue with", "the difference between",
+    "is a massive", "is the most", "is an underrated", "are the ones",
+    "tend to", "ends up", "always end up", "the only", "only way", "only thing",
+    # 方法论词汇
+    "thesis", "framework", "principle", "discipline", "edge in",
+    "hardest part", "most important", "my rule", "position sizing",
+    "risk management", "mental model", "conviction",
+    # 经验总结句式
+    "here's why", "here is why", "reason being", "which is why",
+    "the mistake", "wrong about", "lesson", "learned",
+    "don't ", "do not ", "avoid ", "never ",
+)
+
+# 疑问句开头词。这些词开头的句子即便含判断词也在发问，不是可复用的结论。
+_RE_QUESTION_LEAD = re.compile(
+    r"^\s*(?:who|what|when|where|why|how|which|whose|whom|"
+    r"is|are|was|were|do|does|did|can|could|would|should|shall|may|might|will|"
+    r"am|has|have|had|isn't|aren't|don't|doesn't|didn't|can't|won't|"
+    r"any(?:one|body)|any think)\b",
+    re.I,
+)
+# 英文句末若停在这些词上，说明是从句子中间切出来的残句
+_RE_EN_DANGLING = re.compile(
+    r"\b(?:the|a|an|and|or|but|of|to|with|for|if|is|are|was|were|that|which|"
+    r"because|so|as|at|in|on|by|from|than|then|when|while|like|about|"
+    r"this|these|those|my|your|his|her|its|our|their)\W*$",
+    re.I,
+)
+# 营销/活动/播客预告：不是认知，是推广文案
+_RE_PROMO = re.compile(
+    r"just joined|pocketed|airdrop|whitelist|giveaway|"
+    r"won the .{0,40}(?:comp|competition|tournament|invitational)|"
+    r"ep\.?\s*\d|episode\s*\d|live!|livestream|"
+    r"@\w+\s+live|^\s*\d{1,2}:\d{2}\s*-|"
+    r"link in bio|dm me|join (?:us|now)|sign up|referral|"
+    r"congrats|gm\b|gn\b",
+    re.I,
+)
+
+_ALL_MARKERS = OPINION_MARKERS + OPINION_MARKERS_EN
+
+
+def _marker_hits(text: str) -> int:
+    """统计观点标记命中数。英文标记按小写比对，避免句首大写漏掉。"""
+    low = text.lower()
+    return sum(1 for m in OPINION_MARKERS if m in text) + sum(
+        1 for m in OPINION_MARKERS_EN if m in low
+    )
+
 _RE_NUM = re.compile(r"\d+(?:\.\d+)?%?")
 _RE_SENT = re.compile(r"[^。！？!?\n]+[。！？!?]?")
 _RE_EMOJI = re.compile(
@@ -130,7 +195,7 @@ def score_record(rec: dict, cfg: dict, eng_score: float, kw_total: float) -> flo
         structure += 0.14
     if text.count("\n") >= 2:
         structure += 0.10
-    if any(m in text for m in OPINION_MARKERS):
+    if any(m in text for m in _ALL_MARKERS):
         structure += 0.22
     sub_score = min(len_score * 0.6 + structure, 1.0)
 
@@ -158,6 +223,23 @@ def split_sentences(text: str) -> list[str]:
     return [s for s in parts if len(s) >= 12]
 
 
+def _is_complete_statement(clean: str) -> bool:
+    """判断切出来的片段是不是一个完整的陈述句。
+
+    这里放宽了原来「句末必须有标点」的要求。英文推文的段落普遍不用句号：
+    一段 120 字符的话经常一路写到底，靠换行分隔。原规则只认 `。！？!?` 结尾，
+    结果是英文陈述句被整批丢掉，能通过的只有以 `?` 收尾的反问句——
+    这正是抽出 24 条里大半是问句的直接原因。
+
+    改为三选一：以句末标点收尾、或以冒号结束的小标题、或是没被切断的完整行
+    （结尾不是 the/and/to 这类悬空虚词）。
+    """
+    if clean.endswith(("。", "！", "？", "!", "?")):
+        return True
+    # 无句号但结尾不是悬空虚词 → 当成完整陈述
+    return not _RE_EN_DANGLING.search(clean)
+
+
 def extract_models(records: list[dict], limit: int = 24, per_section: int = 4) -> list[dict]:
     """抽取高信号观点句，作为「核心原话模型」。
 
@@ -183,12 +265,23 @@ def extract_models(records: list[dict], limit: int = 24, per_section: int = 4) -
             # 以价格/数量开头的多半是某次具体操作复盘，不是可复用认知
             if _RE_PRICE.match(clean):
                 continue
-            if len(clean) < 16 or len(clean) > 130:
+            if len(clean) < 16 or len(clean) > 200:
                 continue
-            # 必须句末有标点，否则是半句话
-            if not clean.endswith(("。", "！", "？", "!", "?")):
+            # 完整陈述句判定（英文长推文段落常无句号，见 _is_complete_statement）
+            if not _is_complete_statement(clean):
                 continue
-            hit = sum(1 for m in OPINION_MARKERS if m in clean)
+            # 疑问句一律不算「认知模型」。
+            # 原规则只要求句末有问号，结果 "what should we do more/less of?"、
+            # "who else should we invite?" 这类提问被当成观点收进来。判断一个作者
+            # 的方法论，不能用他自己在问的问题——那是他和读者互动，不是他的结论。
+            if clean.rstrip().endswith(("?", "？")):
+                continue
+            if _RE_QUESTION_LEAD.match(clean):
+                continue
+            # 营销/活动/播客预告不是认知
+            if _RE_PROMO.search(clean):
+                continue
+            hit = _marker_hits(clean)
             # 有判断标记，或者是带数字的论断句，都算候选
             if not hit and not (_RE_NUM.search(clean) and len(clean) >= 20):
                 continue
@@ -224,8 +317,11 @@ def extract_models(records: list[dict], limit: int = 24, per_section: int = 4) -
             continue
         by_section.setdefault(m["section"], []).append(m)
     picked: list[dict] = []
-    for rows in by_section.values():
-        picked.extend(sorted(rows, key=lambda m: (score(m), len(m["text"])), reverse=True)[:per_section])
+    for sec_key, rows in by_section.items():
+        # misc 是兜底板块，条目最多但都是归不进固定类目的碎片（这个作者占 62%）。
+        # 给它和其他板块一样的配额，等于让碎片挤掉真正的框架性内容。
+        quota = min(per_section, 2) if sec_key == MISC_SECTION["key"] else per_section
+        picked.extend(sorted(rows, key=lambda m: (score(m), len(m["text"])), reverse=True)[:quota])
 
     # 2) 剩余名额从全局高分里补，去重后按分数排序
     chosen = {normalize_key(m["text"]) for m in picked}
@@ -362,6 +458,9 @@ def analyze_author(author: dict, cfg: dict, index, sections: list[dict]) -> dict
 
     # 板块显示名回填到每条记录：抽观点时要用它判断这是不是「记录类」板块
     label_of = {s["key"]: s["label"] for s in sections}
+    # misc 是兜底板块，不在 config.sections 里，之前漏登记导致它的 sec_label 是空串，
+    # 页面和「记录类板块」判断都拿不到显示名。
+    label_of.setdefault(MISC_SECTION["key"], MISC_SECTION["label"])
     label_of.update({k: v["label"] for k, v in upstream_sections.items()})
     for rec in records:
         rec["sec_label"] = label_of.get(rec["section"], "")

@@ -34,3 +34,9 @@ inbox/*.jsonl.bak
 inbox/*_seg_*.jsonl
 inbox/web3feng_o_*.jsonl
 inbox/_old_*/
+
+# 按 until 窗口倒采的分段目录（已合并进 inbox/<slug>.jsonl）
+inbox/_seg/
+_seg/
+# 搜索时间线的单次快照（内容已合并，仅留作核对）
+inbox/*_search.jsonl

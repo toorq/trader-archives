@@ -75,6 +75,15 @@ function harvestTweets(json, owner) {
     if (node.rest_id && node.legacy && typeof node.legacy.full_text === 'string') {
       const lg = node.legacy;
       const id = String(node.rest_id);
+      // note_tweet 是长推文（X Premium 长文字）的完整正文，legacy.full_text
+      // 对它只保留 280 字符的截断预览。不读这里的话，长推文会在句中腰斩，
+      // 而这类作者最有价值的判断恰好都写在长推文里（实测 blknoiz06 有
+      // 1028/2532 条被截在 280 字符，正文断在 "but i believe" 这种半句上）。
+      const note =
+        node.note_tweet &&
+        node.note_tweet.note_tweet_results &&
+        node.note_tweet.note_tweet_results.result;
+      const fullText = (note && note.text) || lg.full_text;
       const user =
         (node.core && node.core.user_results && node.core.user_results.result) ||
         (node.user_results && node.user_results.result) ||
@@ -92,7 +101,7 @@ function harvestTweets(json, owner) {
         out.push({
           id,
           created_at: lg.created_at,
-          text: lg.full_text,
+          text: fullText,
           likeCount: lg.favorite_count || 0,
           retweetCount: lg.retweet_count || 0,
           replyCount: lg.reply_count || 0,
@@ -140,7 +149,11 @@ async function main() {
   const q = `from:${handle} since:${since} until:${until}` +
     (onlyOriginal ? ' -filter:retweets -filter:replies' : ' -filter:retweets');
   const url = `https://x.com/search?q=${encodeURIComponent(q)}&f=live`;
-  const tab = await cdp(`/json/new?${encodeURIComponent(url)}`, 'PUT');
+  // 先在空白页开标签，等 Fetch.enable 挂上之后再导航。
+  // 直接 /json/new?<搜索页URL> 会让 Chrome 立刻开始加载，首屏那个
+  // SearchTimeline 请求往往在 Fetch.enable 生效前就发出去了，
+  // 结果是「一页都没拦到」→ 误报「登录态失效或接口改名」。
+  const tab = await cdp(`/json/new?${encodeURIComponent('about:blank')}`, 'PUT');
   const ws = new WebSocket(tab.webSocketDebuggerUrl, { perMessageDeflate: false });
   let msgId = 0;
   const pending = new Map();
@@ -192,9 +205,12 @@ async function main() {
   await send('Fetch.enable', {
     patterns: [{ urlPattern: '*/i/api/graphql/*', requestStage: 'Response' }],
   });
+  await send('Page.enable');
+  await send('Runtime.enable');
 
   console.log(`[search] 查询 ${q}（f=live 按时间倒序）`);
-  await new Promise((r) => setTimeout(r, 7000));
+  await send('Page.navigate', { url });
+  await new Promise((r) => setTimeout(r, 9000));
 
   const all = new Map();
   let lastCount = 0;

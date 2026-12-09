@@ -80,7 +80,11 @@ const bad = m => { fail++; console.log('  FAIL ' + m); };
   home.dashNum && home.dashNum.includes(',') ? ok('主数字带千分位 ' + home.dashNum) : bad('主数字格式 ' + home.dashNum);
   home.kpis.length === 5 ? ok('KPI 5 项') : bad('KPI 数量 ' + home.kpis.length);
   home.legend.length === 4 ? ok('等级图例 4 档') : bad('等级图例 ' + home.legend.length);
-  home.years.length === 6 ? ok('年份柱 6 根') : bad('年份柱 ' + home.years.length);
+  // 年份柱的数量由「归档覆盖到哪些年份」决定，不是固定值。原来写死 ===6，
+  // 在归档起始年被补早之后就误报（blknoiz06 回溯到 2018 后变成 8 根）。
+  // 改成：柱子数 ≥6，且每根标签都以「YYYY 年」开头即可。
+  const yearOk = home.years.length >= 6 && home.years.every((y) => /^\d{4}\s*年/.test(String(y).trim()));
+  yearOk ? ok(`年份柱 ${home.years.length} 根`) : bad('年份柱 ' + JSON.stringify(home.years));
   p.close();
 
   // 2) 作者页 → 人物志按钮 → 返回
