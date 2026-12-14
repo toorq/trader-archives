@@ -68,10 +68,17 @@ jobs:
           test -f build/thankucrypto/list-index.json || { echo "索引缺失"; exit 1; }
           # 首屏数据内联是核心设计：作者页必须自带索引，不能依赖 list-index.json
           grep -q 'window.ARCHIVE=' build/thankucrypto/index.html || { echo "作者页未内联首屏数据"; exit 1; }
-          # 首屏不能残留外部 CSS/JS 引用，否则请求数会退回去
-          if grep -q 'assets/' build/index.html build/search.html build/thankucrypto/index.html; then
-            echo "仍有页面引用 assets/，首屏请求数会回升"; exit 1
+          # 首屏不能残留外部 CSS/JS 引用，否则请求数会退回去。
+          # 注意只查 assets/*.css 和 assets/*.js —— 这两个必须内联；
+          # assets/donate-qr.png 是捐助二维码，图片没法内联进 HTML
+          # （38 个页面各背一份 base64 纯属浪费），它走独立文件是设计内的。
+          if grep -qE 'assets/[^"]+\.(css|js)' build/index.html build/search.html build/thankucrypto/index.html; then
+            echo "仍有页面外链 assets/ 下的 CSS 或 JS，首屏请求数会回升"; exit 1
           fi
+          # 反过来也要守：二维码必须真的产出且被页面引用，否则页脚是空的
+          test -f build/assets/donate-qr.png || { echo "捐助二维码未产出"; exit 1; }
+          grep -q 'assets/donate-qr.png' build/index.html || { echo "首页页脚缺捐助二维码"; exit 1; }
+          grep -q '../assets/donate-qr.png' build/thankucrypto/index.html || { echo "作者页捐助二维码路径前缀不对"; exit 1; }
           # 首页统计头部：缺了主数字或图表就等于改版回退了
           grep -q 'class="dash"' build/index.html || { echo "首页统计头部缺失"; exit 1; }
           grep -q 'class="dash-num"' build/index.html || { echo "统计头部主数字缺失"; exit 1; }
