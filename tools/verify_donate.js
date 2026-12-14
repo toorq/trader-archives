@@ -33,16 +33,27 @@ async function open(url, width = 1265, height = 900, scheme = 'dark') {
   });
   const send = (method, params) => new Promise(r => { const i = ++id; pend.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
   await send('Runtime.enable'); await send('Page.enable');
+  if (process.env.NOCACHE) await send('Network.setCacheDisabled', { cacheDisabled: true });
   await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 500 });
   await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
   await send('Page.navigate', { url });
-  await new Promise(r => setTimeout(r, 1100));
+  // 等页面真正具备捐助模块再返回，而不是固定 sleep。
+  // 教训：原来固定等 1100ms，本地够用；打线上时 system.html 首页要拉的东西
+  // 更多，1.1s 时 body 还只有 1.2KB（只有外壳），于是误报「缺捐助模块」。
+  // 固定延时在跨网络环境必然不稳，改成轮询到条件满足。
   const ev = async (expr) => {
     const r = await send('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true });
-    if (r.result && r.result.exceptionDetails) throw new Error(JSON.stringify(r.result.exceptionDetails.text));
+    if (r.result && r.result.exceptionDetails) return undefined;
     return r.result && r.result.result ? r.result.result.value : undefined;
   };
-  return { ev, errs, close: () => { try { ws.close(); } catch (e) {} httpJson('/json/close/' + t.id, 'PUT').catch(() => {}); } };
+  let waited = 0;
+  while (waited < 20000) {
+    const ready = await ev(`!!document.querySelector('footer details.donate') && document.readyState !== 'loading'`);
+    if (ready) break;
+    await new Promise(r => setTimeout(r, 250));
+    waited += 250;
+  }
+  return { ev, errs, waitMs: waited, close: () => { try { ws.close(); } catch (e) {} httpJson('/json/close/' + t.id, 'PUT').catch(() => {}); } };
 }
 
 (async () => {
@@ -87,8 +98,8 @@ async function open(url, width = 1265, height = 900, scheme = 'dark') {
         }, 50);
       });
     })()`);
-    if (!d.hasDet) { bad(`${label} 缺捐助模块`); p.close(); continue; }
-    console.log(`  ${label}: src=${d.src} 实际=${d.naturalW}x${d.naturalH} complete=${d.complete} 显示宽=${d.renderW}px`);
+    if (!d.hasDet) { bad(`${label} 缺捐助模块（等 ${p.waitMs}ms 后仍无，可能页面未加载完或未部署）`); p.close(); continue; }
+    console.log(`  ${label}: src=${d.src} 实际=${d.naturalW}x${d.naturalH} complete=${d.complete} 显示宽=${d.renderW}px 等待=${p.waitMs}ms`);
     ok(`${label} 有捐助模块`);
     d.hasSummary && d.summaryText ? ok(`${label} 摘要可点：${d.summaryText}`) : bad(`${label} 摘要缺失`);
     d.naturalW > 0 ? ok(`${label} 图片真实加载 ${d.naturalW}x${d.naturalH}`) : bad(`${label} 图片未加载（404 或 CSP 拦截）`);
