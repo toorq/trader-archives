@@ -36,6 +36,11 @@ CSP = (
     "object-src 'none'; base-uri 'self'; form-action 'none'"
 )
 
+# 捐助二维码。图片走独立文件而不是内联 base64：
+# 全站 38 个页面共用同一张图，内联会让每个页面多背一份（1.6 KB × 38 = 61 KB 冗余）。
+# 放在 assets/donate-qr.png，根目录页用 "" 前缀、作者页用 "../" 前缀。
+DONATE_QR = "assets/donate-qr.png"
+
 
 def fmt_chars(n: int) -> str:
     """字数展示。少于 1 万字直接给原数，避免出现「0.1万」这种没信息量的读数。"""
@@ -146,9 +151,25 @@ def shell(
 </header>
 {body}
 <footer>
-  <div class="wrap">
+  <div class="wrap foot-line">
     <span>{esc(site['title'])} · 由本地流水线自动生成 · 内容版权归原作者</span>
     <span>生成于 {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}</span>
+  </div>
+  <div class="wrap">
+    <details class="donate">
+      <summary>
+        <span class="donate-ico" aria-hidden="true">♥</span>
+        这些归档帮到了你？请作者喝杯咖啡
+      </summary>
+      <div class="donate-body">
+        <img src="{up}{DONATE_QR}" alt="微信捐助二维码" width="200" height="200" decoding="async">
+        <div class="donate-copy">
+          <p>这个站点是一个人手工整理的：把每位交易员几千条推文扒下来、去重、分级、分板块，再一条条写出人物志和交易系统拆解。</p>
+          <p>不接广告、不卖课、不导流。如果它替我省下了一点翻推文的时间，欢迎扫码，金额随意，一块也是心意。</p>
+          <p class="donate-tip">长按或右键保存图片，也可用微信「扫一扫」从相册识别。</p>
+        </div>
+      </div>
+    </details>
   </div>
 </footer>
 {extra_script}
@@ -633,6 +654,12 @@ def main(argv: list[str] | None = None) -> int:
     # 所有页面（首页 / 作者页 / 检索页）都已内联 style.css 与脚本，
     # 不再产出 assets/ 目录：留着只是一份没人引用的 25 KB 死文件。
     # 模板文件仍在 templates/，改完重跑即可。
+    #
+    # 例外是捐助二维码：它必须作为独立资源，38 个页面共用一份。
+    # 内联进 HTML 会让每个页面各背一份 base64，纯属浪费。
+    asset_src = TEMPLATES / "assets"
+    if asset_src.is_dir():
+        shutil.copytree(asset_src, BUILD / "assets", dirs_exist_ok=True)
 
     (BUILD / "index.html").write_text(render_home(cfg, archives), encoding="utf-8")
     (BUILD / ".nojekyll").write_text("", encoding="utf-8")

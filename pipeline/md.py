@@ -129,6 +129,7 @@ def to_html(text: str) -> str:
         flush_quote()
 
     i, n = 0, len(lines)
+    h2_no = 0  # h2 序号，用于生成目录锚点 sec-N
     while i < n:
         line = lines[i].rstrip()
         stripped = line.strip()
@@ -173,7 +174,11 @@ def to_html(text: str) -> str:
 
         if stripped.startswith("## "):
             flush_all()
-            out.append(f"<h2>{_inline(stripped[3:])}</h2>")
+            # 给 h2 挂稳定锚点 sec-N，供目录跳转。用序号而不是从标题文本转
+            # slug：标题里常含 <strong>、全角标点、中文括号，转换成合法 id
+            # 需要一堆边界处理，而序号天然唯一且不随措辞变化而失效。
+            h2_no += 1
+            out.append(f'<h2 id="sec-{h2_no}">{_inline(stripped[3:])}</h2>')
             i += 1
             continue
 

@@ -104,11 +104,19 @@ def render_body(arc: dict, doc: dict, kind: Kind) -> str:
     """文章正文区。头部给作者身份 + 文章标题，不重复作者页已有的统计条。"""
     a, st = arc["author"], arc["stats"]
 
-    # 目录：从 <h2> 里抽，数量少于 3 个就不生成——两个标题的目录没有意义
-    heads = re.findall(r"<h2>(.*?)</h2>", doc["html"])
+    # 目录：从 <h2> 里抽，数量少于 3 个就不生成——两个标题的目录没有意义。
+    # 锚点用 h2 上的 sec-N（由 md.py 生成），不从头文本转 slug：
+    # 标题里含 <strong>、全角标点、中文括号，转 slug 容易产出非法 id，
+    # 而且措辞一改锚点就失效。
+    heads = re.findall(r'<h2 id="(sec-\d+)">(.*?)</h2>', doc["html"])
+    if not heads:  # 兼容旧产物：没有 id 时退回纯文本目录
+        heads = [(None, h) for h in re.findall(r"<h2>(.*?)</h2>", doc["html"])]
     toc = ""
     if len(heads) >= 3:
-        items = "".join(f"<li>{h}</li>" for h in heads)
+        items = "".join(
+            f'<li><a href="#{aid}">{h}</a></li>' if aid else f"<li>{h}</li>"
+            for aid, h in heads
+        )
         toc = f'<nav class="toc"><div class="toc-t">本文目录</div><ol>{items}</ol></nav>'
 
     # 另一类长文的入口：人物志 ↔ 交易系统互跳。页面上没有它的话，读者
