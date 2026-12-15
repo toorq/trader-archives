@@ -18,7 +18,15 @@ from pathlib import Path
 from .common import BUILD, DATA, ROOT, TEMPLATES, load_config, read_json, safe_slug
 from . import logo
 from .seo import head as seo_head
-from .seo import ld_article, ld_author, ld_home, ld_search, write_robots, write_sitemap
+from .seo import (
+    ld_article,
+    ld_author,
+    ld_home,
+    ld_search,
+    write_indexnow_key,
+    write_robots,
+    write_sitemap,
+)
 from .llms import write_all as write_llms
 from .profile import load_profile, load_system, render_profile_body, render_system_body
 from . import systems
@@ -537,7 +545,11 @@ def render_home(cfg: dict, archives: list[dict]) -> str:
     )
     return shell(
         cfg,
-        site["title"],
+        # 首页 title 用 title_seo 而不是纯站名：站名 10 个字、零关键词，
+        # 而首页是全站权重最高的页面。用户实际搜的是「交易员推文」「交易系统拆解」
+        # 这类词，不是搜一个刚上线、还没搜索量的新站名。
+        # 侧栏与页头仍显示 site['title']，品牌感不受影响。
+        site.get("title_seo") or site["title"],
         desc,
         body,
         depth=0,
@@ -948,6 +960,8 @@ def main(argv: list[str] | None = None) -> int:
     # SEO 收尾：sitemap 必须在所有页面写完之后生成，因为它要统计真实产出的页面。
     n_url = write_sitemap(cfg, archives, docs_of)
     write_robots(cfg)
+    # IndexNow 密钥文件：放在站点根目录，Bing/Yandex 靠它校验推送来源。
+    now_key = write_indexnow_key(cfg)
 
     sizes = {p.relative_to(BUILD): p.stat().st_size for p in BUILD.rglob("*") if p.is_file()}
     print(f"[build] 输出 {len(archives)} 个作者站 + 总站 → {BUILD}")
@@ -956,6 +970,8 @@ def main(argv: list[str] | None = None) -> int:
     home_kb = (BUILD / "index.html").stat().st_size / 1024
     print(f"[build] 首页 {home_kb:.1f} KB")
     print(f"[seo] sitemap {n_url} 条 URL · robots.txt · canonical/OG/JSON-LD 已注入")
+    if now_key:
+        print(f"[seo] IndexNow 密钥已产出 {now_key}.txt（Bing/Yandex 推送用）")
     return 0
 
 

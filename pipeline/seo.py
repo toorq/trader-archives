@@ -367,3 +367,39 @@ Allow: /
 Sitemap: {base}sitemap.xml
 """
     (BUILD / "robots.txt").write_text(txt, encoding="utf-8")
+
+
+def write_indexnow_key(cfg: dict) -> str | None:
+    """产出 IndexNow 校验用的密钥文件。
+
+    IndexNow 是 Bing / Yandex / Seznam / Naver 共用的主动推送协议：在站点根目录
+    放一个 `<key>.txt`（内容是 key 本身），然后 POST 一批 URL 到
+    api.indexnow.org，对方几分钟内就会来抓，不必等自然爬取排期。
+
+    为什么值得做：这个站上线后长时间零收录 —— sitemap 只是「告诉对方有这么
+    些页面」，不等于「请现在来抓」。sitemap 发现是排期行为，新站可能要等两周
+    到两个月；IndexNow 是即时通道。
+
+    key 从 config 的 site.indexnow_key 读，没配就不产出（不在仓库里硬编码密钥，
+    否则任何人拿到都能往你的索引里推任意 URL）。
+    Google 目前不支持 IndexNow，仍需 Search Console 提交 sitemap，这一点不能混淆。
+    """
+    key = (cfg["site"].get("indexnow_key") or "").strip()
+    if not key:
+        return None
+    (BUILD / f"{key}.txt").write_text(key, encoding="utf-8")
+    return key
+
+
+def indexnow_payload(cfg: dict, urls: list[str]) -> dict:
+    """构造 IndexNow 请求体。keyLocation 必须与根目录密钥文件地址完全一致。"""
+    base = cfg["site"]["base_url"]
+    if not base.endswith("/"):
+        base += "/"
+    key = cfg["site"]["indexnow_key"]
+    return {
+        "host": base.split("//", 1)[1].split("/", 1)[0],
+        "key": key,
+        "keyLocation": f"{base}{key}.txt",
+        "urlList": urls,
+    }

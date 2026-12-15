@@ -1,12 +1,14 @@
 {
  "site": {
   "title": "鳄池 CROCPIT",
+  "title_seo": "鳄池 CROCPIT｜加密货币交易员推文归档与交易系统拆解",
   "tagline": "The Croc Pit · 顶级交易员的公开底牌",
   "since": "Est. 2026",
   "og_image": "assets/og-cover.png",
   "subtitle": "实战交易员推文归档 · 语义分类知识库",
   "description": "十二条鳄鱼，几万条推文，全部底牌摊在桌上。自动抓取、去噪、语义分类，做成可检索的静态知识库——想游进这个池子，先看清别人怎么下嘴。",
   "base_url": "https://toorq.github.io/trader-archives/",
+  "indexnow_key": "dcb313f73465e6d0f6e969db02ae15a98f28bb7064ffeb117ae83675d586dd2c",
   "locale": "zh-CN",
   "theme": "dark",
   "per_page": 12,

@@ -132,6 +132,18 @@ jobs:
           [ "$sm_n" -eq $((html_n - 1)) ] || { echo "sitemap $sm_n 条，应为 HTML $html_n 个减 1（检索页 noindex 不入 sitemap）"; exit 1; }
           # noindex 页绝不能出现在 sitemap 里
           if grep -q 'search.html' build/sitemap.xml; then echo "sitemap 收录了 noindex 的检索页"; exit 1; fi
+          # 首页 title 必须带关键词，不能只有站名：站名 10 个字、零关键词，
+          # 而首页是全站权重最高的页面，空标题等于放弃最主要的流量入口。
+          home_title=$(sed -n 's:.*<title>\(.*\)</title>.*:\1:p' build/index.html | head -1)
+          echo "首页 title（${#home_title} 字）: $home_title"
+          [ ${#home_title} -ge 16 ] || { echo "首页 title 过短、缺关键词"; exit 1; }
+          # IndexNow 密钥文件必须随站点上线，否则推送会 403
+          key=$(python -c "import json;print(json.load(open('config.json'))['site'].get('indexnow_key',''))")
+          if [ -n "$key" ]; then
+            test -f "build/$key.txt" || { echo "IndexNow 密钥文件未产出"; exit 1; }
+            [ "$(cat "build/$key.txt")" = "$key" ] || { echo "IndexNow 密钥文件内容不符"; exit 1; }
+            echo "IndexNow 密钥文件就位: $key.txt"
+          fi
           echo "SEO: sitemap $sm_n 条 · robots · canonical · JSON-LD · og:image 全部就位"
           # 首页统计头部：缺了主数字或图表就等于改版回退了
           grep -q 'class="dash"' build/index.html || { echo "首页统计头部缺失"; exit 1; }
@@ -186,5 +198,18 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - uses: actions/checkout@v4
+
       - id: deployment
         uses: actions/deploy-pages@v4
+
+      # 部署完成后再推 IndexNow：密钥文件必须已经能公网访问，否则 403。
+      # Google 不吃 IndexNow，那份只能去 Search Console 手动提 sitemap；
+      # 这里覆盖的是 Bing / Yandex / Seznam / Naver。
+      # 失败不阻断发布 —— 收录是「尽快」，不该让推送故障回滚一次成功部署。
+      - name: Ping IndexNow
+        if: success()
+        continue-on-error: true
+        run: |
+          sleep 25
+          python3 tools/indexnow_push.py || echo "IndexNow 推送未成功，不影响已完成的部署"
