@@ -409,6 +409,29 @@ node   tools/verify_system_page.js                 # 页面链路、表格渲染
 
 OG 卡片用无头 Chrome 渲染（`python -m pipeline.og_image`），需要 Chrome 已在 9333 端口开着。产物入库，CI 不现场渲染。
 
+### 标题的两个坑
+
+- **首页 `<title>` 必须有关键词**，不能只写站名。「鳄池 CROCPIT」10 个字、零关键词，而首页是全站权重最高的页面，用户搜的是「交易员推文」「交易系统拆解」，不会搜一个刚上线、零搜索量的新站名。所以 `config.json` 里有 `title_seo`，首页用它；侧栏和页头仍显示纯品牌名。
+- **`<title>` 与 `og:title` 刻意不同**。`<title>` 要短（作者页/长文页本身已 30~40 字，再追加站名会超过 SERP 约 40 字的宽度，被截成「…」把关键词切掉）；`og:title` 空间宽裕才带站名。别「顺手统一」这两者 —— 试过一次，14 个页面标题顶到 41~49 字，`verify_seo` 立刻全红。
+- **站名判断用 `in` 而不是 `endswith`**。首页标题形如「鳄池 CROCPIT｜…」，站名在开头，用 `endswith` 会判定「不含站名」而再追加一次，分享卡片上出现「… · 鳄池 CROCPIT · 鳄池 CROCPIT」。
+
+### 主动提交：IndexNow
+
+`canonical` / `sitemap` / `robots` 全都对，不等于会被收录 —— 这些只是**声明**，发现是排期行为。本站上线后相当一段时间用 `site:` 查 Google 和 Bing 都是零结果，就是这个原因。
+
+`<key>.txt` 由构建产出到站点根目录（key 在 `config.json` 的 `site.indexnow_key`），deploy 阶段部署完成后再 POST 一批 URL 到 `api.indexnow.org`：**IndexNow 是即时通道**，推完几分钟内就抓，不用等自然爬取排期两个月。
+
+```bash
+python tools/indexnow_push.py --dry-run   # 看请求体
+INDEXNOW_PROXY=http://127.0.0.1:7890 python tools/indexnow_push.py
+```
+
+返回码：`200` 全部接收、`202` 收下但密钥待校验（说明密钥文件还没上线，等部署完再推）、`403` 密钥校验失败。
+
+**Google 不支持 IndexNow**，那份必须去 [Search Console](https://search.google.com/search-console) 手动提交 sitemap，两件事不能混为一谈。当前覆盖的是 Bing / Yandex / Seznam / Naver。
+
+`tools/indexnow_push.py` 的代理从 `INDEXNOW_PROXY` 环境变量读、默认关闭：本机要走代理，GitHub runner 在境外直连即可。写死成 `127.0.0.1:7890` 会让 CI 那一步连接被拒，而它是 `continue-on-error`，会静默失败没人发现。
+
 ## 部署到 GitHub Pages
 
 1. 建仓库并推上去
@@ -435,6 +458,7 @@ node tools/verify_redesign.js              # 改版：侧栏几何/渐变渲染/
 node tools/verify_rail.js                  # 侧栏巨鳄名册：位置/高亮/限高/换人跳转
 node tools/verify_donate.js                # 捐助：宽屏在侧栏、窄屏回页脚、扫码可用
 node tools/verify_seo.js                   # SEO：canonical/JSON-LD@context/sitemap 全可达
+python tools/indexnow_push.py              # 推 IndexNow（Bing/Yandex 即时抓取）
 node tools/audit_mood.js                   # 氛围量盒：分区亮度与金色占比
 node tools/ascii_shot.js <png> [cols]      # 截图转 ASCII，无 GUI 时看版面
 node tools/verify_profile.js               # 人物志链路：入口→页面→返回
