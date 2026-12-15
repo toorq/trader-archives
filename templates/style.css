@@ -333,6 +333,19 @@ a:hover { color: var(--brand); }
   -webkit-text-fill-color: transparent;
   filter: drop-shadow(0 2px 20px rgba(232, 176, 63, .16));
 }
+/* h1 里那行描述性副标题。
+   为什么必须可见：h1 是 Google 判断页面主题的核心信号，只写站名等于放弃它。
+   但把描述文字用「视觉隐藏」塞进 h1 属于作弊（cloaking 的一种），
+   所以这里做成真正可见的一行小字 —— 对读者也有用，一眼知道这是什么站。
+   必须重置父级的渐变填充，否则文字会跟着 masthead 一起变成金色渐变。 */
+.masthead-sub {
+  display: block; margin-top: 14px;
+  font-family: var(--sans); font-size: clamp(13px, 1.5vw, 15px);
+  font-weight: 400; letter-spacing: .04em; line-height: 1.5;
+  background: none; -webkit-background-clip: initial; background-clip: initial;
+  -webkit-text-fill-color: var(--text-3); color: var(--text-3);
+  filter: none;
+}
 h1 { font-size: 34px; line-height: 1.25; font-weight: 600; font-family: var(--serif); }
 
 /* 大标下面的一根横线 + 右侧小字：头版的分隔线。

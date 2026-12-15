@@ -173,6 +173,81 @@ function pages() {
     /content="index,follow/.test(pr.body) ? ok('人物志 index,follow') : bad('人物志未允许索引');
   }
 
+  console.log('\n[5] 自动发现（RSS）');
+  {
+    const f = await get('/feed.xml');
+    f.status === 200 ? ok('feed.xml 可访问') : bad(`feed.xml HTTP ${f.status}`);
+    const rss = f.body;
+    /^<\?xml/.test(rss.trim()) ? ok('feed 是合法 XML 声明开头') : bad('feed 缺 XML 声明');
+    const items = (rss.match(/<item>/g) || []).length;
+    items > 0 ? ok(`feed 含 ${items} 条` ) : bad('feed 没有任何 item');
+    // pubDate 必须是 RFC 822，写成 ISO 会被部分聚合器当无效日期丢条
+    const dates = [...rss.matchAll(/<pubDate>(.*?)<\/pubDate>/g)].map(m => m[1]);
+    const rfc = dates.filter(d => /^\w{3}, \d{2} \w{3} \d{4} \d{2}:\d{2}:\d{2} \+0000$/.test(d));
+    rfc.length === dates.length && dates.length > 0
+      ? ok(`${dates.length} 条 pubDate 均为 RFC 822 格式`)
+      : bad(`pubDate 格式不对：${dates.find(d => !/^\w{3},/.test(d)) || '无'}`);
+    // 至少首页要能自动发现它
+    const home = await get('/index.html');
+    /rel="alternate"[^>]*application\/rss\+xml/.test(home.body)
+      ? ok('首页声明了 RSS 自动发现标签')
+      : bad('首页缺 <link rel="alternate" type="application/rss+xml">');
+    const deep = await get('/thankucrypto/profile.html');
+    /rel="alternate"[^>]*application\/rss\+xml/.test(deep.body)
+      ? ok('深层页也声明了 RSS 自动发现') : bad('深层页缺 RSS 自动发现标签');
+  }
+
+  console.log('\n[6] 结构化数据字段完整性');
+  {
+    const prof = await get('/thankucrypto/profile.html');
+    const arts = [...prof.body.matchAll(/<script type="application\/ld\+json">(.*?)<\/script>/gs)]
+      .map(m => { try { return JSON.parse(m[1]); } catch { return null; } }).filter(Boolean);
+    const art = arts.find(d => d['@type'] === 'Article');
+    art ? ok('长文页有 Article 结构化数据') : bad('长文页缺 Article');
+    if (art) {
+      // 日期缺失 → Google 无法判时效，拿不到文章类富媒体展示
+      art.datePublished ? ok(`Article.datePublished = ${art.datePublished}`) : bad('Article 缺 datePublished');
+      art.dateModified ? ok(`Article.dateModified = ${art.dateModified}`) : bad('Article 缺 dateModified');
+      art.image && art.image.url ? ok('Article 有 image') : bad('Article 缺 image（拿不到图文展示位）');
+      // publisher 只能是 Organization / Person，塞 WebSite 会被判无效
+      const pt = art.publisher && art.publisher['@type'];
+      (pt === 'Organization' || pt === 'Person')
+        ? ok(`Article.publisher 类型合法（${pt}）`)
+        : bad(`Article.publisher 类型非法：${pt}（只能是 Organization/Person）`);
+    }
+    // 首页必须有 Organization 实体，否则 WebSite.publisher 的 @id 是悬空引用
+    const home = await get('/index.html');
+    const hs = [...home.body.matchAll(/<script type="application\/ld\+json">(.*?)<\/script>/gs)]
+      .map(m => { try { return JSON.parse(m[1]); } catch { return null; } }).filter(Boolean);
+    hs.some(d => d['@type'] === 'Organization')
+      ? ok('首页有 Organization 实体（publisher 引用不悬空）')
+      : bad('首页缺 Organization，publisher 的 @id 会悬空');
+    const ws = hs.find(d => d['@type'] === 'WebSite');
+    ws && ws.publisher ? ok('WebSite 声明了 publisher') : bad('WebSite 缺 publisher');
+    // Person 的 sameAs 让搜索引擎把站内的人和外部 X 账号对上号
+    const col = hs.find(d => d['@type'] === 'CollectionPage');
+    const p0 = col && col.about && col.about[0];
+    p0 && Array.isArray(p0.sameAs) && p0.sameAs.length && /x\.com/.test(p0.sameAs[0])
+      ? ok(`Person.sameAs 指向 X 主页（${p0.sameAs[0]}）`)
+      : bad('Person 缺 sameAs（外部实体无法对齐）');
+  }
+
+  console.log('\n[7] h1 语义');
+  {
+    const home = await get('/index.html');
+    const h1 = (home.body.match(/<h1[^>]*>([\s\S]*?)<\/h1>/) || [])[1] || '';
+    const text = h1.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    // h1 只写站名等于放弃最重要的主题信号，至少要有一句描述
+    text.length >= 20
+      ? ok(`首页 h1 含描述性内容（${text.length} 字）`)
+      : bad(`首页 h1 只有「${text}」，缺描述性语义`);
+    // 但不能用视觉隐藏文字硬塞关键词（cloaking），必须是可见的
+    const sub = (h1.match(/<span[^>]*class="[^"]*masthead-sub[^"]*"[^>]*>([\s\S]*?)<\/span>/) || [])[1];
+    sub && sub.replace(/<[^>]+>/g, '').trim().length > 8
+      ? ok('h1 描述是可见文本（非视觉隐藏）')
+      : bad('h1 描述缺失或疑似隐藏文本');
+  }
+
   console.log(`\n通过 ${pass} / 失败 ${fail}`);
   process.exit(fail ? 1 : 0);
 

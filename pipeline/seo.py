@@ -173,6 +173,13 @@ def head(
 
 
 def _publisher(cfg: dict) -> dict:
+    """站点实体（WebSite）。用于 isPartOf 关系，不直接当 Article 的 publisher。
+
+    schema.org 规定 Article.publisher 只能是 Organization 或 Person，
+    塞一个 WebSite 进去是不合规的 —— Google 的富媒体结果校验会直接报
+    「publisher 类型无效」，整条 Article 的增强展示资格就没了。
+    文章类的 publisher 用下面的 _org()。
+    """
     return {
         "@type": "WebSite",
         "@id": _abs(cfg, "index.html") + "#website",
@@ -181,6 +188,23 @@ def _publisher(cfg: dict) -> dict:
         "url": _abs(cfg, "index.html"),
         "inLanguage": cfg["site"].get("locale", "zh-CN"),
         "description": _clean(cfg["site"]["description"], 200),
+        # WebSite 也可以有 publisher，指向同一个 Organization 实体，
+        # 让「站点」和「发布方」在图上连成一个可识别的实体节点。
+        "publisher": {"@id": _abs(cfg, "index.html") + "#org"},
+    }
+
+
+def _org(cfg: dict) -> dict:
+    """文章的发布方。Organization 才是 Article.publisher 的合法类型。"""
+    return {
+        "@type": "Organization",
+        "@id": _abs(cfg, "index.html") + "#org",
+        "name": cfg["site"]["title"],
+        "url": _abs(cfg, "index.html"),
+        "logo": {
+            "@type": "ImageObject",
+            "url": _abs(cfg, cfg["site"].get("og_image", "assets/og-cover.png")),
+        },
     }
 
 
@@ -206,6 +230,10 @@ def ld_home(cfg: dict, archives: list[dict]) -> list[dict]:
             "alternateName": a["author"]["handle"],
             "description": _clean(a["author"].get("focus", ""), 120),
             "url": _abs(cfg, f"{a['author']['slug']}/index.html"),
+            # sameAs 把站内的「人」和外部的 X 主页对上号。没有它，
+            # 搜索引擎无法确认这页讲的是那个真实存在的账号，
+            # 实体识别糊成一团，也就谈不上知识面板或权威性积累。
+            "sameAs": [f"https://x.com/{a['author']['handle'].lstrip('@')}"],
         }
         for a in archives
     ]
@@ -216,7 +244,9 @@ def ld_home(cfg: dict, archives: list[dict]) -> list[dict]:
         "isPartOf": {"@id": site["@id"]},
         "about": people,
     }
-    return [site, listing]
+    # Organization 必须与 site 同页出现：site.publisher 用 @id 引用它，
+    # 被引用的节点不在同一页就是悬空引用，Google 的校验会直接忽略这条关系。
+    return [site, _org(cfg), listing]
 
 
 def ld_author(cfg: dict, arc: dict) -> list[dict]:
@@ -261,21 +291,41 @@ def ld_article(cfg: dict, arc: dict, doc: dict) -> list[dict]:
     """人物志 / 交易系统长文：Article + 面包屑。
 
     这两份是有实质篇幅的原创长文（万字级），是最该被索引的页面。
+
+    datePublished / dateModified / image 三个字段缺一不可：
+      - 没有日期，Google 无法判断内容时效，也不给「文章」富媒体展示
+      - 没有 image，无法进入图文并排的展示位
+      - publisher 类型写错（WebSite 而非 Organization）会被判定无效，
+        连带整条 Article 的增强资格作废
+    日期取作者最后一条推文的日期 —— 这是文章所用材料的真实时效，
+    比构建时间有意义（用构建时间等于每次重建都谎报「刚刚更新」）。
     """
     a = arc["author"]
     url = _abs(cfg, f"{a['slug']}/{doc['page']}")
     site = _publisher(cfg)
+    published = (arc["stats"].get("last_date") or "")[:10]
+    img = _abs(cfg, cfg["site"].get("og_image", "assets/og-cover.png"))
     art = {
         "@type": "Article",
         "headline": _clean(doc["title"], 110),
         "url": url,
         "mainEntityOfPage": {"@type": "WebPage", "@id": url},
         "author": {"@type": "Person", "name": cfg["site"].get("owner", {}).get("name", "")},
-        "about": {"@type": "Person", "name": a["name"], "alternateName": a["handle"]},
+        # about 指向被写的交易员本人，让搜索引擎把文章和人对上号
+        "about": {
+            "@type": "Person",
+            "name": a["name"],
+            "alternateName": a["handle"],
+            "url": _abs(cfg, f"{a['slug']}/index.html"),
+        },
+        "publisher": _org(cfg),
         "isPartOf": {"@id": site["@id"]},
         "inLanguage": cfg["site"].get("locale", "zh-CN"),
         "wordCount": int(doc["chars"]) if str(doc["chars"]).isdigit() else None,
         "description": _clean(f"{a['name']} 的{doc['kind']}：{doc['title']}"),
+        "image": {"@type": "ImageObject", "url": img, "width": 1200, "height": 630},
+        "datePublished": published or None,
+        "dateModified": published or None,
     }
     art = {k: v for k, v in art.items() if v is not None}
     crumbs = {
@@ -427,3 +477,70 @@ def indexnow_payload(cfg: dict, urls: list[str]) -> dict:
         "keyLocation": f"{base}{key}.txt",
         "urlList": urls,
     }
+
+
+# ---------------------------------------------------------------- RSS 订阅源
+
+
+def write_feed(cfg: dict, entries: list[dict]) -> int:
+    """产出 feed.xml（RSS 2.0）。
+
+    为什么值得做：RSS 是「自动发现」的标准通道。搜索引擎和各类聚合器
+    （Feedly、Inoreader、Telegram 机器人、不少 AI 抓取管道）都会定期拉
+    订阅源，站点一有更新就被动地被人发现 —— 不需要读者恰好搜到关键词。
+    对全文归档站来说，这是 sitemap 之外的第二条发现路径，且按时间排序。
+
+    entries 由 build 传入，每条形如：
+        {"title", "url", "summary", "author", "date"(YYYY-MM-DD), "kind"}
+
+    用 RSS 2.0 而不是 Atom：兼容面更宽，各类聚合器都吃得下。
+    guid 用页面绝对 URL 且 isPermaLink="true"，避免聚合器把同一篇当成两条。
+    """
+    from xml.sax.saxutils import escape as xesc
+
+    site = cfg["site"]
+    base = site["base_url"]
+    if not base.endswith("/"):
+        base += "/"
+    home = _abs(cfg, "index.html")
+
+    # pubDate 必须是 RFC 822 格式，写 ISO 会被一部分聚合器当成无效日期整条丢弃
+    def rfc822(d: str) -> str:
+        try:
+            dt = datetime.strptime(d[:10], "%Y-%m-%d").replace(tzinfo=timezone.utc)
+        except Exception:
+            dt = datetime.now(timezone.utc)
+        return dt.strftime("%a, %d %b %Y %H:%M:%S +0000")
+
+    latest = max((e["date"] for e in entries if e.get("date")), default="")
+    build_date = rfc822(latest) if latest else rfc822(datetime.now(timezone.utc).strftime("%Y-%m-%d"))
+
+    items = []
+    for e in entries:
+        items.append(
+            "<item>"
+            f"<title>{xesc(e['title'])}</title>"
+            f"<link>{xesc(e['url'])}</link>"
+            f'<guid isPermaLink="true">{xesc(e['url'])}</guid>'
+            f"<pubDate>{rfc822(e.get('date', ''))}</pubDate>"
+            f"<category>{xesc(e.get('kind', '长文'))}</category>"
+            f"<author>{xesc(e.get('author', ''))}</author>"
+            f"<description>{xesc(e.get('summary', ''))}</description>"
+            "</item>"
+        )
+
+    xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">\n'
+        "<channel>\n"
+        f"<title>{xesc(site['title'])}</title>\n"
+        f"<link>{xesc(home)}</link>\n"
+        f"<description>{xesc(site.get('description', ''))}</description>\n"
+        f"<language>{site.get('locale', 'zh-CN')}</language>\n"
+        f"<lastBuildDate>{build_date}</lastBuildDate>\n"
+        f'<atom:link href="{xesc(base)}feed.xml" rel="self" type="application/rss+xml"/>\n'
+        + "\n".join(items)
+        + "\n</channel>\n</rss>\n"
+    )
+    (BUILD / "feed.xml").write_text(xml, encoding="utf-8")
+    return len(entries)

@@ -68,6 +68,7 @@ async function open(url, w = 1440, h = 980, scheme = 'dark') {
       railW: Math.round(rb.width), railRight: Math.round(rb.right),
       stageLeft: Math.round(stage.left), stageW: Math.round(stage.width),
       h1Text: h1.textContent.trim(),
+      h1Sub: (h1.querySelector('.masthead-sub') || {}).textContent || '',
       h1Size: cs1.fontSize, h1Family: cs1.fontFamily.split(',')[0],
       h1Gradient: cs1.webkitTextFillColor,
       h1Box: { w: Math.round(h1.getBoundingClientRect().width), h: Math.round(h1.getBoundingClientRect().height) },
@@ -89,7 +90,14 @@ async function open(url, w = 1440, h = 980, scheme = 'dark') {
 
   d.railW === 268 ? ok(`侧栏 ${d.railW}px 固定`) : bad(`侧栏宽 ${d.railW}`);
   d.stageLeft >= d.railRight - 1 ? ok(`主内容从 ${d.stageLeft}px 起，未被侧栏压住`) : bad(`主内容被覆盖 stageLeft=${d.stageLeft} railRight=${d.railRight}`);
-  d.h1Text === '鳄池 CROCPIT' ? ok(`站名已更新：${d.h1Text}`) : bad(`站名 ${d.h1Text}`);
+  // h1 现在除了站名还带一行描述性副标题（SEO 需要主题信号），
+  // 所以用「以站名开头」而不是全等判断。
+  d.h1Text.startsWith('鳄池 CROCPIT')
+    ? ok(`站名已更新：${d.h1Text.slice(0, 14)}…`)
+    : bad(`站名 ${d.h1Text}`);
+  (d.h1Sub && d.h1Sub.length > 10)
+    ? ok(`h1 带描述性副标题（${d.h1Sub.length} 字，可见文本）`)
+    : bad('h1 缺描述性副标题');
   parseFloat(d.h1Size) >= 44 ? ok(`头版标 ${d.h1Size}（够大）`) : bad(`头版标只有 ${d.h1Size}`);
   /serif|Georgia|Songti|SimSun/i.test(d.h1Family) ? ok(`标题用衬线：${d.h1Family}`) : bad(`标题字体 ${d.h1Family}`);
   d.h1Gradient === 'rgba(0, 0, 0, 0)' ? ok('标题做了渐变裁切填充（金属金字）') : bad(`标题填充 ${d.h1Gradient}`);

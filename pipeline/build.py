@@ -24,6 +24,7 @@ from .seo import (
     ld_home,
     ld_search,
     write_indexnow_key,
+    write_feed,
     write_robots,
     write_sitemap,
 )
@@ -252,6 +253,7 @@ def shell(
 <meta name="description" content="{esc(description)}">
 <meta name="theme-color" content="#07080b">
 <link rel="icon" href="{favicon}">
+<link rel="alternate" type="application/rss+xml" title="{esc(site['title'])} · 最新长文" href="{up}feed.xml">
 {seo_tags}
 {style_tag}{head_assets}
 <script async src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-analytics@latest/lib/analytics.global.js"></script>
@@ -504,7 +506,7 @@ def render_home(cfg: dict, archives: list[dict]) -> str:
     body = f"""<main>
 <div class="hero"><div class="wrap">
   <div class="kicker"><span class="kc-bar"></span>{esc(site.get('tagline', 'Trader Archive · 自动归档'))}</div>
-  <h1 class="masthead">{esc(site['title'])}</h1>
+  <h1 class="masthead">{esc(site['title'])}<span class="masthead-sub">{esc(site.get('h1_sub', '加密货币交易员推文归档'))}</span></h1>
   <div class="hero-rule"><span></span><i>{esc(site.get('since', ''))} · {totals['total']:,} 条原始语料 · {totals['authors']} 位交易员</i></div>
   <p class="lede">{esc(site['description'])}</p>
   <form class="hero-search" action="search.html" method="get">
@@ -873,6 +875,8 @@ def main(argv: list[str] | None = None) -> int:
 
     # 记录每位作者实际产出的长文页，sitemap 只收录真实存在的页面
     docs_of: dict[str, list[str]] = {}
+    # RSS 条目：每篇长文一条，最后按日期倒序取最近 N 篇
+    feed_entries: list[dict] = []
 
     for arc in archives:
         slug = arc["author"]["slug"]
@@ -923,6 +927,19 @@ def main(argv: list[str] | None = None) -> int:
                 encoding="utf-8",
             )
             docs_of.setdefault(slug, []).append(page)
+            # 长文进 RSS：按作者最后一条推文日期排序，也就是这篇文章
+            # 所用材料的时效 —— 比文件修改时间有意义得多。
+            feed_entries.append({
+                "title": doc["title"],
+                "url": f"{cfg['site']['base_url'].rstrip('/')}/{slug}/{page}",
+                "summary": (
+                    f"{arc['author']['name']} 的{kind_cn}，约 {doc['chars']} 字，"
+                    f"阅读 {doc['minutes']} 分钟。{desc_tpl}。"
+                ),
+                "author": arc["author"]["name"],
+                "date": (arc["stats"].get("last_date") or "")[:10],
+                "kind": kind_cn,
+            })
         for name in (
             f"{slug}_tweets.csv",
             f"{slug}_featured.csv",
@@ -962,6 +979,8 @@ def main(argv: list[str] | None = None) -> int:
     write_robots(cfg)
     # IndexNow 密钥文件：放在站点根目录，Bing/Yandex 靠它校验推送来源。
     now_key = write_indexnow_key(cfg)
+    # RSS：按日期倒序，全部长文都收（站内一共二十几篇，没必要截断）
+    feed_n = write_feed(cfg, sorted(feed_entries, key=lambda e: e["date"], reverse=True))
 
     sizes = {p.relative_to(BUILD): p.stat().st_size for p in BUILD.rglob("*") if p.is_file()}
     print(f"[build] 输出 {len(archives)} 个作者站 + 总站 → {BUILD}")
@@ -972,6 +991,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"[seo] sitemap {n_url} 条 URL · robots.txt · canonical/OG/JSON-LD 已注入")
     if now_key:
         print(f"[seo] IndexNow 密钥已产出 {now_key}.txt（Bing/Yandex 推送用）")
+    print(f"[seo] RSS feed.xml {feed_n} 篇长文")
     return 0
 
 

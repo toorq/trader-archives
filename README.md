@@ -389,23 +389,38 @@ node   tools/verify_system_page.js                 # 页面链路、表格渲染
 
 ## SEO
 
-`pipeline/seo.py` 是唯一的 SEO 出口：canonical、OG、JSON-LD、sitemap、robots 全部由它从 `(config, 页面类型, 实体)` 推导，四个渲染入口只传参不拼字符串。散在各处各写一遍的话，改一次站名就会有三处对不上，搜索引擎会把它们当成不同站点各自稀释权重。
+**不懂 SEO 也能用**：一条命令跑完体检 + 构建 + 30 项校验。
+
+```bash
+python tools/seo_all.py           # 体检 → 构建 → 校验
+python tools/seo_all.py --push    # 全部通过后顺便推 IndexNow
+python tools/seo_all.py --skip-build   # 只看现有产物
+```
+
+它会在最后告诉你还剩哪两件人工才能做的事（Search Console 提交、外链）。
+
+`pipeline/seo.py` 是唯一的 SEO 出口：canonical、OG、JSON-LD、sitemap、robots、RSS 全部由它从 `(config, 页面类型, 实体)` 推导，四个渲染入口只传参不拼字符串。散在各处各写一遍的话，改一次站名就会有三处对不上，搜索引擎会把它们当成不同站点各自稀释权重。
 
 | 产出 | 说明 |
 |---|---|
 | `canonical` | 绝对 URL。相对 canonical 在 `/trader-archives/` 这种子路径部署下会解析错，等于自造重复内容 |
 | `og:*` / `twitter:*` | 分享卡片。`og:image` 指向 `assets/og-cover.png`（1200×630），缺图时卡片退化成纯文字 |
-| JSON-LD | 首页 `WebSite`+`SearchAction`、作者页 `ProfilePage`、长文 `Article`、全站 `BreadcrumbList` |
+| JSON-LD | 首页 `WebSite`+`Organization`+`CollectionPage`、作者页 `ProfilePage`+`Person`、长文 `Article`、全站 `BreadcrumbList` |
 | `sitemap.xml` | 37 条（首页+12 作者页+24 长文页）。检索页刻意不收录 |
+| `feed.xml` | RSS 2.0，24 篇长文按时间倒序。自动发现通道，聚合器与 AI 管道会定期来拉 |
 | `robots.txt` | 允许抓取，显式放行 GPTBot/ClaudeBot/PerplexityBot；屏蔽 CSV 与索引 JSON |
 | `<meta name="keywords">` | 按作者名与高频主题生成，覆盖读者真正会搜的长尾词 |
 
-两个容易踩但致命的点，代码里都有注释：
+几个容易踩但致命的点，代码里都有注释：
 
 - **JSON-LD 缺 `@context` 会被整段丢弃**。页面看着有结构化数据，Google 一行都不认。
 - **noindex 页不能进 sitemap**。检索页是参数组合命中的薄页面，标了 `noindex,follow`，同时从 sitemap 剔除；否则 Search Console 报「Submitted URL marked noindex」。
+- **`Article.publisher` 只能是 `Organization` 或 `Person`**。塞一个 `WebSite` 进去会被判类型无效，连带整条 Article 的富媒体展示资格作废。而 `publisher` 用 `@id` 引用 `Organization` 时，那个节点必须**在同一页**出现，否则是悬空引用。
+- **`Article` 缺 `datePublished` / `image` 就拿不到图文并排的展示位**。日期要用材料本身的时效（作者最后一条推文），不是构建时间——用构建时间等于每次重建都谎报「刚刚更新」。
+- **RSS 的 `pubDate` 必须是 RFC 822**（`Wed, 09 Dec 2026 00:00:00 +0000`）。写成 ISO 会被一部分聚合器当成无效日期，整条丢弃。
+- **`Person.sameAs` 指向外部主页**（X 账号），搜索引擎才能确认「这页讲的是那个真实存在的人」，否则实体识别糊成一团。
 
-改站名只需改 `config.json` 的 `site.title`，全站 title / OG / JSON-LD / sitemap / robots 会一起跟上。
+改站名只需改 `config.json` 的 `site.title`，全站 title / OG / JSON-LD / sitemap / robots / feed 会一起跟上。
 
 OG 卡片用无头 Chrome 渲染（`python -m pipeline.og_image`），需要 Chrome 已在 9333 端口开着。产物入库，CI 不现场渲染。
 
@@ -457,6 +472,7 @@ node tools/verify_layout.js                # 溢出/重叠/亮暗主题
 node tools/verify_redesign.js              # 改版：侧栏几何/渐变渲染/跑马灯/二维码可见性
 node tools/verify_rail.js                  # 侧栏巨鳄名册：位置/高亮/限高/换人跳转
 node tools/verify_donate.js                # 捐助：宽屏在侧栏、窄屏回页脚、扫码可用
+python tools/seo_all.py                  # SEO 一键：体检+构建+30 项校验（推荐）
 node tools/verify_seo.js                   # SEO：canonical/JSON-LD@context/sitemap 全可达
 python tools/indexnow_push.py              # 推 IndexNow（Bing/Yandex 即时抓取）
 node tools/audit_mood.js                   # 氛围量盒：分区亮度与金色占比
