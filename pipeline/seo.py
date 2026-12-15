@@ -188,7 +188,7 @@ def ld_home(cfg: dict, archives: list[dict]) -> list[dict]:
     listing = {
         "@type": "CollectionPage",
         "@id": _abs(cfg, "index.html") + "#collection",
-        "name": f"{cfg['site']['title']} · 收录作者",
+        "name": f"{cfg['site']['title']} · 在册巨鳄",
         "isPartOf": {"@id": site["@id"]},
         "about": people,
     }

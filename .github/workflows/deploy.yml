@@ -91,6 +91,18 @@ jobs:
           # 站名与 favicon 是改版的一部分，退回旧值等于白做
           grep -q '<title>' build/index.html || { echo "首页缺 title"; exit 1; }
           grep -q 'data:image/svg+xml' build/index.html || { echo "favicon 不是内联 SVG"; exit 1; }
+          # 巨鳄名册是「全部巨鳄」的下级导航，全站每个页面都要有。
+          # 名册靠 .railauth a.cur 标当前页，类名被改掉高亮就静默失效。
+          grep -q 'class="railauth"' build/index.html || { echo "首页缺巨鳄名册"; exit 1; }
+          grep -q 'class="railauth"' build/search.html || { echo "检索页缺巨鳄名册"; exit 1; }
+          grep -q 'class="railauth"' build/thankucrypto/profile.html || { echo "人物志缺巨鳄名册"; exit 1; }
+          grep -q 'class="railauth"' build/jason60704294/index.html || { echo "作者页缺巨鳄名册"; exit 1; }
+          grep -q '全部巨鳄' build/index.html || { echo "顶级入口未改名为「全部巨鳄」"; exit 1; }
+          grep -q 'class="cur" aria-current="page"' build/jason60704294/index.html || { echo "作者页缺当前巨鳄高亮"; exit 1; }
+          # 旧文案不许有残留：名册上线后仍是「全部作者」说明有渲染入口漏改
+          if grep -q '全部作者' build/index.html build/search.html build/thankucrypto/profile.html; then
+            echo "产物里仍有旧文案「全部作者」"; exit 1
+          fi
 
       - name: SEO checks
         run: |

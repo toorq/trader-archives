@@ -83,7 +83,17 @@ async function waitFor(p, expr, label, timeout = 8000) {
 
   // ---- 板块筛选 ----
   await p.evaluate('document.querySelectorAll("#sec-chips .chip")[3].click()');
-  await wait(p, 400);
+  // 不能用固定等待：筛选是重渲染整个列表，慢机器上 400ms 时旧的混合列表
+  // 还在 DOM 里，会读到 6 个板块名而误报「筛选错乱」。
+  // 这里等到列表里的板块标签只剩目标那一个为止。
+  await waitFor(p, `(function(){
+    var chips = document.querySelectorAll('#sec-chips .chip');
+    var want = chips[3].getAttribute('data-label');
+    var labs = document.querySelectorAll('#list .sec-label');
+    if (!labs.length) return false;
+    for (var i = 0; i < labs.length; i++) if (labs[i].textContent !== want) return false;
+    return true;
+  })()`, '板块筛选渲染完成');
   const afterSec = await p.evaluate(`(function(){
     var chips = document.querySelectorAll('#sec-chips .chip');
     var want = chips[3].getAttribute('data-label');

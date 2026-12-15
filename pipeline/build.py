@@ -97,7 +97,7 @@ def _model_src(model: dict, rec_url: dict[str, str], rec_date: dict[str, str]) -
     )
 
 
-def _rail(cfg: dict, up: str, extra: str = "") -> str:
+def _rail(cfg: dict, up: str, extra: str = "", archives: list[dict] | None = None, current: str = "") -> str:
     """左侧固定栏。全站只在这里注入一次 —— shell() 是唯一被所有页面共用的外壳，
     在 render_home / render_search / render_author / profile.render_body 四处各写
     一遍的话，迟早会有一处漏改。
@@ -109,6 +109,49 @@ def _rail(cfg: dict, up: str, extra: str = "") -> str:
     # 站名里通常带一个中文名 + 一个拉丁名，拆开排版：中文做主体，拉丁名做小字副标。
     parts = brand.split()
     cn, latin = (parts[0], " ".join(parts[1:])) if len(parts) > 1 else (brand, "")
+
+    # 巨鳄清单作为「全部巨鳄」的下级：读者在任何一个页面都能横向换人看，
+    # 不必先回首页再点一次。当前页面对应的人高亮，让人知道自己站在哪。
+    #
+    # 用滚动容器限高而不是折叠：折叠后「直接选择某个巨鳄」要多点一次，
+    # 与这个层级的目的相反；而 12 个名字全展开会把捐助卡挤出侧栏首屏，
+    # 所以给列表单独限高滚动，两件事都保住。
+    rows = []
+    for arc in archives or []:
+        a, st = arc["author"], arc["stats"]
+        is_cur = a["slug"] == current
+        # f-string 里嵌带引号的属性拼装可读性极差，且不同 Python 版本对
+        # 表达式内反斜杠转义的处理不一致，这里先算成变量再插值。
+        cls = ' class="cur" aria-current="page"' if is_cur else ""
+        rows.append(
+            f'<a href="{up}{a["slug"]}/index.html"{cls}>'
+            f'<span class="ra-nm">{esc(a["name"])}</span>'
+            f'<b class="ra-cn">{st["total"]:,}</b>'
+            f"</a>"
+        )
+    croc_list = (
+        '<div class="railauth"><div class="railauth-t">巨鳄名册</div>'
+        + "".join(rows)
+        + "</div>"
+        if rows
+        else ""
+    )
+
+    # 当前巨鳄可能排在名册第 8 位之后，而短屏下名册只显示得下 4~7 行，
+    # 高亮行就落在滚动区外 —— 侧栏看着像「没标出我在哪」。
+    # 这里在首屏绘制后把它滚进可视区（行为用 instant，避免页面加载时
+    # 出现一段莫名的自动滚动动画）。用 try 兜住老浏览器，失败不影响正文。
+    croc_sync_script = (
+        """<script>
+try{var c=document.querySelector('.railauth a.cur');
+if(c){var b=c.parentNode,r=c.getBoundingClientRect(),br=b.getBoundingClientRect();
+if(r.top<br.top||r.bottom>br.bottom){b.scrollTop=c.offsetTop-b.clientHeight/2+c.offsetHeight/2;}}}
+catch(e){}
+</script>"""
+        if current
+        else ""
+    )
+
     return f"""<aside class="rail">
   <div class="rail-in">
     <a class="brandmark" href="{up}index.html">
@@ -120,7 +163,8 @@ def _rail(cfg: dict, up: str, extra: str = "") -> str:
     </a>
 
     <nav class="raillink">
-      <a href="{up}index.html"><span class="rl-k">01</span>全部作者</a>
+      <a href="{up}index.html"><span class="rl-k">01</span>全部巨鳄<span class="rl-n">{len(archives or [])}</span></a>
+      {croc_list}
       <a href="{up}search.html"><span class="rl-k">02</span>跨作者检索</a>
       <a href="{up}llms.txt"><span class="rl-k">03</span>llms.txt</a>
     </nav>
@@ -133,7 +177,7 @@ def _rail(cfg: dict, up: str, extra: str = "") -> str:
         <a class="rd-qr" href="{up}{DONATE_QR}" target="_blank" rel="noopener">
           <img src="{up}{DONATE_QR}" alt="微信捐助二维码" width="196" height="196" decoding="async">
         </a>
-        <p class="rd-copy">一个人手工扒下每位交易员几千条推文，去重、分级、再一条条写出拆解。不接广告、不卖课。扫码随意，一块也是心意。</p>
+        <p class="rd-copy">手工扒推文、去重分级、逐条拆解。<br>不接广告不卖课，扫码随意。</p>
       </div>
       <div class="rail-meta">
         <span>{esc(site.get('owner', {}).get('name', ''))}</span>
@@ -141,7 +185,7 @@ def _rail(cfg: dict, up: str, extra: str = "") -> str:
       </div>
     </div>
   </div>
-</aside>"""
+</aside>{croc_sync_script}"""
 
 
 def shell(
@@ -155,6 +199,8 @@ def shell(
     head_assets: str = "",
     rail_extra: str = "",
     seo: dict | None = None,
+    archives: list[dict] | None = None,
+    current: str = "",
 ) -> str:
     """统一的 HTML 外壳。depth=0 表示在根目录。
 
@@ -164,6 +210,9 @@ def shell(
     seo 传 seo.head() 需要的参数（path / jsonld / keywords 等）。
     必须在这里统一注入：SEO 标签散到四个渲染入口各写一遍，站点名一改
     就会有页面漏改，搜索引擎会把它们当成不同站点、各自稀释权重。
+
+    archives / current 供侧栏渲染巨鳄名册与当前项高亮。不传 archives 时
+    名册整块不出现（作者站之外的场景），也方便单独调试外壳。
     """
     up = "../" * depth
     site = cfg["site"]
@@ -200,7 +249,7 @@ def shell(
 <script async src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-analytics@latest/lib/analytics.global.js"></script>
 </head>
 <body>
-{_rail(cfg, up, rail_extra)}
+{_rail(cfg, up, rail_extra, archives=archives, current=current)}
 <div class="stage">
 <header class="topbar">
   <div class="wrap">
@@ -320,7 +369,7 @@ def stats_header(t: dict) -> str:
     )
 
     kpis = [
-        (fmt_num(t["authors"]), "收录作者"),
+        (fmt_num(t["authors"]), "在册巨鳄"),
         (fmt_num(grades["S"]), "S 级精选"),
         (fmt_num(t["models"]), "核心观点"),
         (fmt_num(t["sections"]), "主题板块"),
@@ -451,7 +500,7 @@ def render_home(cfg: dict, archives: list[dict]) -> str:
   <div class="hero-rule"><span></span><i>{esc(site.get('since', ''))} · {totals['total']:,} 条原始语料 · {totals['authors']} 位交易员</i></div>
   <p class="lede">{esc(site['description'])}</p>
   <form class="hero-search" action="search.html" method="get">
-    <input class="search" type="search" name="q" placeholder="跨全部作者检索关键词，比如「资金费率」「止损」…" autocomplete="off">
+    <input class="search" type="search" name="q" placeholder="跨全部巨鳄检索关键词，比如「资金费率」「止损」…" autocomplete="off">
     <button class="btn" type="submit">检索</button>
   </form>
 </div></div>
@@ -463,7 +512,7 @@ def render_home(cfg: dict, archives: list[dict]) -> str:
 {ticker(archives)}
 
 <section class="block" id="authors"><div class="wrap">
-  <h2>收录作者<span class="sub">点击进入完整分类归档</span></h2>
+  <h2>全部巨鳄<span class="sub">点击进入完整分类归档</span></h2>
   <div class="author-grid" style="margin-top:20px">{''.join(cards)}</div>
 </div></section>
 
@@ -493,6 +542,7 @@ def render_home(cfg: dict, archives: list[dict]) -> str:
         body,
         depth=0,
         inline_assets=True,
+        archives=archives,
         seo={
             "path": "index.html",
             "jsonld": ld_home(cfg, archives),
@@ -548,7 +598,7 @@ def render_search(cfg: dict, archives: list[dict], items: list[dict] | None = No
     宁可多显示几条不精确的，也不要让用户盯着空白等 573 KB。
     """
     site = cfg["site"]
-    author_chips = '<button class="chip on" data-author="all">全部作者</button>'
+    author_chips = '<button class="chip on" data-author="all">全部巨鳄</button>'
     for arc in archives:
         a = arc["author"]
         author_chips += (
@@ -614,6 +664,7 @@ def render_search(cfg: dict, archives: list[dict], items: list[dict] | None = No
         depth=0,
         extra_script=script,
         inline_assets=True,
+        archives=archives,
         seo={
             "path": "search.html",
             "jsonld": ld_search(cfg),
@@ -626,7 +677,7 @@ def render_search(cfg: dict, archives: list[dict], items: list[dict] | None = No
     )
 
 
-def render_author(cfg: dict, arc: dict, boot: dict) -> str:
+def render_author(cfg: dict, arc: dict, boot: dict, archives: list[dict] | None = None) -> str:
     """boot 里带 meta（全量元数据）与 first_chunk（第一块摘要），直接内联首屏。
 
     这样首屏只有一个 HTML 请求：不用等 style.css、app.js、list-index.json、
@@ -690,7 +741,7 @@ def render_author(cfg: dict, arc: dict, boot: dict) -> str:
 
     body = f"""<main>
 <div class="hero"><div class="wrap">
-  <div class="kicker"><a href="../index.html">← 全部作者</a> · {esc(date_range)}</div>
+  <div class="kicker"><a href="../index.html">← 全部巨鳄</a> · {esc(date_range)}</div>
   <h1>{esc(a['name'])} <span style="font-size:16px;color:var(--text-3);font-family:var(--mono);font-weight:400">{esc(a['handle'])}</span></h1>
   <p class="lede">{esc(a['focus'])}</p>
   {prof_link}
@@ -757,6 +808,8 @@ def render_author(cfg: dict, arc: dict, boot: dict) -> str:
         depth=1,
         extra_script=script,
         inline_assets=True,
+        archives=archives,
+        current=a["slug"],
         seo={
             "path": f"{a['slug']}/index.html",
             "jsonld": ld_author(cfg, arc),
@@ -819,7 +872,9 @@ def main(argv: list[str] | None = None) -> int:
         arc["_shards"] = info["shards"]
         idx_info = build_list_index(arc["records"], arc["sections"], out)
         build_search_text(arc["records"], out)
-        (out / "index.html").write_text(render_author(cfg, arc, idx_info), encoding="utf-8")
+        (out / "index.html").write_text(
+            render_author(cfg, arc, idx_info, archives), encoding="utf-8"
+        )
         # 人物志 / 交易系统：有 Markdown 才产出页面，入口在 render_author 里同步判断
         for doc, page, renderer, kind_cn, desc_tpl in (
             (load_profile(slug), "profile.html", render_profile_body, "人物志",
@@ -841,6 +896,8 @@ def main(argv: list[str] | None = None) -> int:
                     renderer(arc, doc),
                     depth=1,
                     inline_assets=True,
+                    archives=archives,
+                    current=slug,
                     seo={
                         "path": f"{slug}/{page}",
                         "jsonld": ld_article(cfg, arc, doc),

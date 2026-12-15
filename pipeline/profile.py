@@ -134,7 +134,7 @@ def render_body(arc: dict, doc: dict, kind: Kind) -> str:
 
     return f"""<main>
 <div class="hero"><div class="wrap">
-  <div class="kicker"><a href="../index.html">← 全部作者</a> · <a href="index.html">{esc(a['handle'])} 归档</a></div>
+  <div class="kicker"><a href="../index.html">← 全部巨鳄</a> · <a href="index.html">{esc(a['handle'])} 归档</a></div>
   <h1 class="profile-title">{esc(doc['title'])}</h1>
   <div class="profile-meta">
     <span>{esc(a['name'])}</span>

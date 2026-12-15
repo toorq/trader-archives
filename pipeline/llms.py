@@ -227,7 +227,7 @@ def render_root_llms(cfg: dict, archives: list[dict], manifests: dict[str, dict]
 
 在线站点：{base}/
 
-## 收录作者
+## 在册巨鳄
 
 | 作者 | 账号 | 条数 | S 级 | 方向 | 全量数据 |
 | --- | --- | --- | --- | --- | --- |
