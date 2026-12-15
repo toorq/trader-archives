@@ -75,10 +75,52 @@ jobs:
           if grep -qE 'assets/[^"]+\.(css|js)' build/index.html build/search.html build/thankucrypto/index.html; then
             echo "仍有页面外链 assets/ 下的 CSS 或 JS，首屏请求数会回升"; exit 1
           fi
-          # 反过来也要守：二维码必须真的产出且被页面引用，否则页脚是空的
+          # 反过来也要守：二维码必须真的产出且被页面引用，否则侧栏是空的。
+          # 改版后捐助在左侧栏（.rail-donate），页脚那份只在窄屏显示，
+          # 所以两处都要有 —— 少一处就会在对应视口下露出空白框。
           test -f build/assets/donate-qr.png || { echo "捐助二维码未产出"; exit 1; }
-          grep -q 'assets/donate-qr.png' build/index.html || { echo "首页页脚缺捐助二维码"; exit 1; }
+          grep -q 'assets/donate-qr.png' build/index.html || { echo "首页缺捐助二维码"; exit 1; }
           grep -q '../assets/donate-qr.png' build/thankucrypto/index.html || { echo "作者页捐助二维码路径前缀不对"; exit 1; }
+          grep -q 'class="rail-donate"' build/index.html || { echo "首页缺侧栏捐助模块"; exit 1; }
+          grep -q 'class="rail-donate"' build/thankucrypto/profile.html || { echo "人物志缺侧栏捐助模块"; exit 1; }
+          # 侧栏是全站导航的唯一入口（宽屏）：缺了它宽屏就没有导航
+          grep -q 'class="rail"' build/index.html || { echo "首页缺左侧固定栏"; exit 1; }
+          grep -q 'class="rail"' build/search.html || { echo "检索页缺左侧固定栏"; exit 1; }
+          # 品牌标必须真的渲染成 svg 路径，而不是空 span
+          grep -q 'class="croc-mark' build/index.html || { echo "首页缺 Logo"; exit 1; }
+          # 站名与 favicon 是改版的一部分，退回旧值等于白做
+          grep -q '<title>' build/index.html || { echo "首页缺 title"; exit 1; }
+          grep -q 'data:image/svg+xml' build/index.html || { echo "favicon 不是内联 SVG"; exit 1; }
+
+      - name: SEO checks
+        run: |
+          # SEO 是「声明了不等于有效」的重灾区，逐条硬校验。这些都是曾经
+          # 真实踩过或极易踩的坑：
+          #   ① JSON-LD 缺 @context —— 页面看着有结构化数据，Google 整段丢弃
+          #   ② canonical 用相对路径 —— 子路径部署下解析错，等于自造重复内容
+          #   ③ sitemap 列了 404 —— 降低整站抓取信任
+          test -f build/robots.txt || { echo "robots.txt 未产出"; exit 1; }
+          test -f build/sitemap.xml || { echo "sitemap.xml 未产出"; exit 1; }
+          grep -q 'Sitemap: https://' build/robots.txt || { echo "robots.txt 缺 Sitemap 声明"; exit 1; }
+          # 绝不能整站屏蔽
+          if grep -qE '^Disallow: /$' build/robots.txt; then echo "robots.txt 把整站屏蔽了"; exit 1; fi
+          # canonical 必须是绝对 URL
+          grep -q 'rel="canonical" href="https://' build/index.html || { echo "首页 canonical 不是绝对 URL"; exit 1; }
+          # JSON-LD 必须带 @context（缺了等于没写）
+          grep -q '"@context":"https://schema.org"' build/index.html || { echo "首页 JSON-LD 缺 @context"; exit 1; }
+          grep -q '"@context":"https://schema.org"' build/thankucrypto/index.html || { echo "作者页 JSON-LD 缺 @context"; exit 1; }
+          grep -q '"@context":"https://schema.org"' build/thankucrypto/profile.html || { echo "人物志 JSON-LD 缺 @context"; exit 1; }
+          # 分享卡片图必须真实存在且被引用
+          test -f build/assets/og-cover.png || { echo "OG 分享图未产出"; exit 1; }
+          grep -q 'og:image' build/index.html || { echo "首页缺 og:image"; exit 1; }
+          # sitemap 必须恰好覆盖所有可索引页面：HTML 页数 - 1（检索页 noindex）。
+          # 少了 = 漏收录，多了 = 列了不该列的（比如 noindex 页），两边都要拦。
+          sm_n=$(grep -c '<loc>' build/sitemap.xml)
+          html_n=$(find build -name '*.html' | wc -l)
+          [ "$sm_n" -eq $((html_n - 1)) ] || { echo "sitemap $sm_n 条，应为 HTML $html_n 个减 1（检索页 noindex 不入 sitemap）"; exit 1; }
+          # noindex 页绝不能出现在 sitemap 里
+          if grep -q 'search.html' build/sitemap.xml; then echo "sitemap 收录了 noindex 的检索页"; exit 1; fi
+          echo "SEO: sitemap $sm_n 条 · robots · canonical · JSON-LD · og:image 全部就位"
           # 首页统计头部：缺了主数字或图表就等于改版回退了
           grep -q 'class="dash"' build/index.html || { echo "首页统计头部缺失"; exit 1; }
           grep -q 'class="dash-num"' build/index.html || { echo "统计头部主数字缺失"; exit 1; }

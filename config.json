@@ -1,8 +1,11 @@
 {
  "site": {
-  "title": "Perp Archives",
+  "title": "鳄池 CROCPIT",
+  "tagline": "The Croc Pit · 顶级交易员的公开底牌",
+  "since": "Est. 2026",
+  "og_image": "assets/og-cover.png",
   "subtitle": "实战交易员推文归档 · 语义分类知识库",
-  "description": "自动抓取、去噪、语义分类并归档实战交易员的公开推文，生成可检索的静态知识库与全量数据湖。",
+  "description": "十二条鳄鱼，几万条推文，全部底牌摊在桌上。自动抓取、去噪、语义分类，做成可检索的静态知识库——想游进这个池子，先看清别人怎么下嘴。",
   "base_url": "https://toorq.github.io/trader-archives/",
   "locale": "zh-CN",
   "theme": "dark",

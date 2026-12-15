@@ -1,0 +1,369 @@
+"""SEO：meta、结构化数据、sitemap、robots。
+
+设计原则：
+  - 只在一处生成。title / description / canonical / OG / JSON-LD 全部由
+    本模块从 (cfg, 页面类型, 实体) 推导，各渲染入口只传参不拼字符串。
+    散在 render_home / render_author / profile 里各写一遍的话，改一次
+    站点名就会有三处对不上，搜索引擎会把它们当成不同站点。
+  - canonical 用绝对 URL。相对 canonical 在 GitHub Pages 这种子路径
+    部署下会被解析成错误地址，等于给自己制造重复内容。
+  - 结构化数据用 schema.org 的 WebSite / CollectionPage / ProfilePage /
+    Article。这是让搜索结果出现面包屑和知识面板的前提。
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime, timezone
+from urllib.parse import urljoin
+
+from .common import BUILD, load_config
+
+
+def _abs(cfg: dict, path: str) -> str:
+    """把站内相对路径拼成绝对 URL。
+
+    base_url 末尾一定带 `/`（config 里写死了），path 不能以 `/` 开头，
+    否则 urljoin 会把子路径整个吃掉 —— 线上是 /trader-archives/，
+    拼错就变成 toorq.github.io/index.html，canonical 全指到别处去。
+    """
+    base = cfg["site"]["base_url"]
+    if not base.endswith("/"):
+        base += "/"
+    return urljoin(base, path.lstrip("/"))
+
+
+def _clean(text: str, limit: int = 155) -> str:
+    """description 收敛到搜索引擎肯显示的区间。
+
+    中文一条搜索结果大约显示 70~78 个字（按 2 字节算约 155 字符），
+    超出会被截断成「…」，把关键词截掉就等于白写。这里按字符数
+    截到上限，并在断句处收尾，避免半句话被切。
+    """
+    s = " ".join(str(text).split())
+    if len(s) <= limit:
+        return s
+    cut = s[:limit]
+    # 优先在标点处断开，读起来完整
+    for mark in ("。", "；", "，", "、", ".", ";", ","):
+        pos = cut.rfind(mark)
+        if pos > limit * 0.6:
+            return cut[: pos + 1]
+    return cut.rstrip() + "…"
+
+
+def _jsonld(data: dict) -> str:
+    """JSON-LD 脚本。
+
+    两处都必须处理，少一个就等于整段结构化数据失效：
+      1. `@context` 必须存在且是 schema.org —— 缺了它 Google 根本不认这些
+         字段名，整段被当作未知 JSON 丢弃。这是最容易漏又最致命的一处。
+      2. `</` 必须转义。正文里若出现 `</script>`（作者推文完全可能有，
+         他们经常贴代码），会提前闭合脚本标签，把后面的 HTML 当代码执行
+         —— 这是真实的 XSS 面。
+    """
+    payload = {"@context": "https://schema.org", **data}
+    raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    return raw.replace("</", "<\\/")
+
+
+def head(
+    cfg: dict,
+    *,
+    title: str,
+    description: str,
+    path: str,
+    page_type: str = "website",
+    og_type: str = "website",
+    jsonld: list[dict] | None = None,
+    keywords: str = "",
+    published: str = "",
+    noindex: bool = False,
+) -> str:
+    """产出 <head> 里的全部 SEO 标签。shell() 直接把它塞进 head。"""
+    site = cfg["site"]
+    url = _abs(cfg, path)
+    desc = _clean(description)
+    full_title = title if title.endswith(site["title"]) else f"{title} · {site['title']}"
+
+    parts = [
+        f'<link rel="canonical" href="{url}">',
+        # 语言与地区：站点是中文内容、面向中文读者，但作者全是英文圈交易员，
+        # 加一条 x-default 指向同一页，避免 Google 把它判成多语言重复页。
+        f'<link rel="alternate" hreflang="{site.get("locale", "zh-CN")}" href="{url}">',
+        f'<link rel="alternate" hreflang="x-default" href="{url}">',
+    ]
+
+    if noindex:
+        parts.append('<meta name="robots" content="noindex,follow">')
+    else:
+        # max-image-preview:large 让缩略图在结果页显示成大图，点击率差别很明显
+        parts.append('<meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1">')
+
+    if keywords:
+        parts.append(f'<meta name="keywords" content="{keywords}">')
+
+    # Open Graph：微信/Facebook/Telegram 分享卡片全靠它
+    og = [
+        ("og:type", og_type),
+        ("og:site_name", site["title"]),
+        ("og:title", full_title),
+        ("og:description", desc),
+        ("og:url", url),
+        ("og:locale", site.get("locale", "zh-CN").replace("-", "_")),
+    ]
+    # 分享卡片图。没有 og:image 时卡片退化成纯文字，点击率差一个量级。
+    # 尺寸 1200×630 是各平台通用比例；同时给出宽高，让爬虫不必下载就能排版。
+    img = _abs(cfg, site.get("og_image", "assets/og-cover.png"))
+    og += [
+        ("og:image", img),
+        ("og:image:width", "1200"),
+        ("og:image:height", "630"),
+        ("og:image:type", "image/png"),
+        ("og:image:alt", f"{site['title']} · {site.get('tagline', '')}"),
+    ]
+    parts += [f'<meta property="{k}" content="{v}">' for k, v in og]
+
+    # Twitter/X 卡片：这批作者本身都在 X 上，分享到 X 的场景是真实的
+    parts += [
+        '<meta name="twitter:card" content="summary_large_image">',
+        f'<meta name="twitter:title" content="{full_title}">',
+        f'<meta name="twitter:description" content="{desc}">',
+        f'<meta name="twitter:url" content="{url}">',
+        f'<meta name="twitter:image" content="{img}">',
+    ]
+
+    if published:
+        parts.append(f'<meta property="article:published_time" content="{published}">')
+        parts.append(f'<meta property="article:modified_time" content="{published}">')
+
+    parts.append(f'<meta name="author" content="{site.get("owner", {}).get("name", "")}">')
+
+    for block in jsonld or []:
+        parts.append(f'<script type="application/ld+json">{_jsonld(block)}</script>')
+
+    return "\n".join(parts)
+
+
+# ---------------------------------------------------------------- 结构化数据
+
+
+def _publisher(cfg: dict) -> dict:
+    return {
+        "@type": "WebSite",
+        "@id": _abs(cfg, "index.html") + "#website",
+        "name": cfg["site"]["title"],
+        "alternateName": cfg["site"].get("tagline", ""),
+        "url": _abs(cfg, "index.html"),
+        "inLanguage": cfg["site"].get("locale", "zh-CN"),
+        "description": _clean(cfg["site"]["description"], 200),
+    }
+
+
+def ld_home(cfg: dict, archives: list[dict]) -> list[dict]:
+    """首页：WebSite + SearchAction + 作者清单。
+
+    SearchAction 是让 Google 在结果页直接给出站内搜索框的声明，
+    站内有 /search.html?q= 这个入口，符合条件就该申报。
+    """
+    site = _publisher(cfg)
+    site["potentialAction"] = {
+        "@type": "SearchAction",
+        "target": {
+            "@type": "EntryPoint",
+            "urlTemplate": _abs(cfg, "search.html") + "?q={search_term_string}",
+        },
+        "query-input": "required name=search_term_string",
+    }
+    people = [
+        {
+            "@type": "Person",
+            "name": a["author"]["name"],
+            "alternateName": a["author"]["handle"],
+            "description": _clean(a["author"].get("focus", ""), 120),
+            "url": _abs(cfg, f"{a['author']['slug']}/index.html"),
+        }
+        for a in archives
+    ]
+    listing = {
+        "@type": "CollectionPage",
+        "@id": _abs(cfg, "index.html") + "#collection",
+        "name": f"{cfg['site']['title']} · 收录作者",
+        "isPartOf": {"@id": site["@id"]},
+        "about": people,
+    }
+    return [site, listing]
+
+
+def ld_author(cfg: dict, arc: dict) -> list[dict]:
+    """作者页：ProfilePage + Person + 面包屑。
+
+    面包屑是搜索结果里显示「鳄池 › 熬鹰资本」那种层级路径的来源，
+    比裸标题的点击率高不少。
+    """
+    a, st = arc["author"], arc["stats"]
+    site = _publisher(cfg)
+    url = _abs(cfg, f"{a['slug']}/index.html")
+    person = {
+        "@type": "Person",
+        "name": a["name"],
+        "alternateName": a["handle"],
+        "description": _clean(a.get("focus", "")),
+        "url": url,
+        "jobTitle": "交易员",
+        "sameAs": [f"https://x.com/{a['handle'].lstrip('@')}"],
+    }
+    page = {
+        "@type": "ProfilePage",
+        "@id": url + "#page",
+        "url": url,
+        "name": f"{a['name']} {a['handle']} · 推文归档",
+        "isPartOf": {"@id": site["@id"]},
+        "mainEntity": person,
+        "dateModified": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+        "description": f"{a['name']} 的 {st['total']} 条公开推文归档，{st['s']} 条 S 级精选。",
+    }
+    crumbs = {
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+            {"@type": "ListItem", "position": 1, "name": cfg["site"]["title"], "item": _abs(cfg, "index.html")},
+            {"@type": "ListItem", "position": 2, "name": a["name"], "item": url},
+        ],
+    }
+    return [page, person, crumbs]
+
+
+def ld_article(cfg: dict, arc: dict, doc: dict) -> list[dict]:
+    """人物志 / 交易系统长文：Article + 面包屑。
+
+    这两份是有实质篇幅的原创长文（万字级），是最该被索引的页面。
+    """
+    a = arc["author"]
+    url = _abs(cfg, f"{a['slug']}/{doc['page']}")
+    site = _publisher(cfg)
+    art = {
+        "@type": "Article",
+        "headline": _clean(doc["title"], 110),
+        "url": url,
+        "mainEntityOfPage": {"@type": "WebPage", "@id": url},
+        "author": {"@type": "Person", "name": cfg["site"].get("owner", {}).get("name", "")},
+        "about": {"@type": "Person", "name": a["name"], "alternateName": a["handle"]},
+        "isPartOf": {"@id": site["@id"]},
+        "inLanguage": cfg["site"].get("locale", "zh-CN"),
+        "wordCount": int(doc["chars"]) if str(doc["chars"]).isdigit() else None,
+        "description": _clean(f"{a['name']} 的{doc['kind']}：{doc['title']}"),
+    }
+    art = {k: v for k, v in art.items() if v is not None}
+    crumbs = {
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+            {"@type": "ListItem", "position": 1, "name": cfg["site"]["title"], "item": _abs(cfg, "index.html")},
+            {"@type": "ListItem", "position": 2, "name": a["name"], "item": _abs(cfg, f"{a['slug']}/index.html")},
+            {"@type": "ListItem", "position": 3, "name": doc["title"], "item": url},
+        ],
+    }
+    return [art, crumbs]
+
+
+def ld_search(cfg: dict) -> list[dict]:
+    site = _publisher(cfg)
+    return [
+        site,
+        {
+            "@type": "SearchResultsPage",
+            "name": "跨作者检索",
+            "isPartOf": {"@id": site["@id"]},
+            "url": _abs(cfg, "search.html"),
+        },
+    ]
+
+
+# ---------------------------------------------------------------- sitemap & robots
+
+
+def write_sitemap(cfg: dict, archives: list[dict], docs: dict[str, list[str]]) -> int:
+    """产出 sitemap.xml。
+
+    docs 形如 {slug: ["profile.html", "system.html"]}，只放真实存在的页面 ——
+    sitemap 里列 404 会被 Search Console 记成错误，多了会降低整站的抓取信任度。
+
+    lastmod 用作者最后一条推文的日期：这是页面内容真正变化的时间点。
+    用构建时间当 lastmod 是常见的错误做法，每次重建都会谎报「全部更新」，
+    Google 会逐渐忽略这个字段。
+    优先级只作为提示，不写 change 频率（静态归档没有固定更新节奏）。
+    """
+    urls: list[tuple[str, str, str]] = []  # (loc, lastmod, priority)
+
+    last_of = {}
+    for arc in archives:
+        ld = (arc["stats"].get("last_date") or "")[:10]
+        last_of[arc["author"]["slug"]] = ld
+
+    overall = max([v for v in last_of.values() if v], default="")
+
+    urls.append((_abs(cfg, "index.html"), overall, "1.0"))
+    # 检索页刻意不进 sitemap：它自身标了 noindex（结果页是被参数组合命中的
+    # 薄页面，索引它只会稀释站内权重）。把 noindex 的页面提交进 sitemap，
+    # Search Console 会报「Submitted URL marked noindex」，是自相矛盾的配置。
+    for arc in archives:
+        slug = arc["author"]["slug"]
+        lm = last_of.get(slug) or overall
+        urls.append((_abs(cfg, f"{slug}/index.html"), lm, "0.9"))
+        for page in docs.get(slug, []):
+            urls.append((_abs(cfg, f"{slug}/{page}"), lm, "0.8"))
+
+    lines = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+    ]
+    for loc, lm, pri in urls:
+        lines.append("<url>")
+        lines.append(f"<loc>{loc}</loc>")
+        if lm:
+            lines.append(f"<lastmod>{lm}</lastmod>")
+        lines.append(f"<priority>{pri}</priority>")
+        lines.append("</url>")
+    lines.append("</urlset>")
+    (BUILD / "sitemap.xml").write_text("\n".join(lines), encoding="utf-8")
+    return len(urls)
+
+
+def write_robots(cfg: dict) -> None:
+    """robots.txt。
+
+    AI 抓取：显式允许 GPTBot / ClaudeBot / PerplexityBot 等。
+    这个站的价值就是语料被引用，主动开放比被动等待更划算；
+    同时留一条 Disallow 给 /data 之类没有索引价值的原始 JSON。
+    """
+    base = cfg["site"]["base_url"]
+    if not base.endswith("/"):
+        base += "/"
+    txt = f"""# {cfg['site']['title']}
+# 内容为公开推文的整理归档，欢迎搜索引擎与 AI 检索引用。
+
+User-agent: *
+Allow: /
+# 数据湖与索引文件没有独立检索价值，抓了只是浪费对方配额
+Disallow: /search-index.json
+Disallow: /*/search-text.json
+Disallow: /*/list-index.json
+Disallow: /*/*_tweets.csv
+Disallow: /*/*_featured.csv
+Disallow: /*/*_mental_models.csv
+
+# AI 检索器：明确放行（默认已 Allow，这里写明是为了表达意图）
+User-agent: GPTBot
+Allow: /
+
+User-agent: ClaudeBot
+Allow: /
+
+User-agent: PerplexityBot
+Allow: /
+
+User-agent: Google-Extended
+Allow: /
+
+Sitemap: {base}sitemap.xml
+"""
+    (BUILD / "robots.txt").write_text(txt, encoding="utf-8")

@@ -360,6 +360,28 @@ node   tools/verify_system_page.js                 # 页面链路、表格渲染
 
 对比优化前：作者页 5 个请求 / 首屏约 17 s。
 
+## SEO
+
+`pipeline/seo.py` 是唯一的 SEO 出口：canonical、OG、JSON-LD、sitemap、robots 全部由它从 `(config, 页面类型, 实体)` 推导，四个渲染入口只传参不拼字符串。散在各处各写一遍的话，改一次站名就会有三处对不上，搜索引擎会把它们当成不同站点各自稀释权重。
+
+| 产出 | 说明 |
+|---|---|
+| `canonical` | 绝对 URL。相对 canonical 在 `/trader-archives/` 这种子路径部署下会解析错，等于自造重复内容 |
+| `og:*` / `twitter:*` | 分享卡片。`og:image` 指向 `assets/og-cover.png`（1200×630），缺图时卡片退化成纯文字 |
+| JSON-LD | 首页 `WebSite`+`SearchAction`、作者页 `ProfilePage`、长文 `Article`、全站 `BreadcrumbList` |
+| `sitemap.xml` | 37 条（首页+12 作者页+24 长文页）。检索页刻意不收录 |
+| `robots.txt` | 允许抓取，显式放行 GPTBot/ClaudeBot/PerplexityBot；屏蔽 CSV 与索引 JSON |
+| `<meta name="keywords">` | 按作者名与高频主题生成，覆盖读者真正会搜的长尾词 |
+
+两个容易踩但致命的点，代码里都有注释：
+
+- **JSON-LD 缺 `@context` 会被整段丢弃**。页面看着有结构化数据，Google 一行都不认。
+- **noindex 页不能进 sitemap**。检索页是参数组合命中的薄页面，标了 `noindex,follow`，同时从 sitemap 剔除；否则 Search Console 报「Submitted URL marked noindex」。
+
+改站名只需改 `config.json` 的 `site.title`，全站 title / OG / JSON-LD / sitemap / robots 会一起跟上。
+
+OG 卡片用无头 Chrome 渲染（`python -m pipeline.og_image`），需要 Chrome 已在 9333 端口开着。产物入库，CI 不现场渲染。
+
 ## 部署到 GitHub Pages
 
 1. 建仓库并推上去
@@ -382,6 +404,11 @@ python -m http.server 8788 --directory build &
 node tools/verify_ui.js                    # 作者站：筛选/检索/展开/分页
 node tools/verify_search.js                # 总站：跨作者检索
 node tools/verify_layout.js                # 溢出/重叠/亮暗主题
+node tools/verify_redesign.js              # 改版：侧栏几何/渐变渲染/跑马灯/二维码可见性
+node tools/verify_donate.js                # 捐助：宽屏在侧栏、窄屏回页脚、扫码可用
+node tools/verify_seo.js                   # SEO：canonical/JSON-LD@context/sitemap 全可达
+node tools/audit_mood.js                   # 氛围量盒：分区亮度与金色占比
+node tools/ascii_shot.js <png> [cols]      # 截图转 ASCII，无 GUI 时看版面
 node tools/verify_profile.js               # 人物志链路：入口→页面→返回
 node tools/verify_system_page.js           # 交易系统长文：入口并排→页面→互跳
 node tools/audit_layout.js                 # 量盒模型：裁切/越界/塌陷/行高

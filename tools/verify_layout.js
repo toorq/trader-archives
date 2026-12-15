@@ -70,15 +70,28 @@ function httpJson(path, method = 'GET') {
       const doc = document.documentElement;
       const vw = doc.clientWidth;
       const overflowX = doc.scrollWidth > vw + 1;
+      // 被祖先的 overflow:hidden/clip 裁掉的元素不算溢出 —— 跑马灯的内容
+      // 天生比视口宽，靠父级裁切做无缝滚动，页面本身并不横向滚动。
+      // 只看「真正会撑出视口」的元素，否则每次都会误报。
+      const clipped = (el) => {
+        for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+          const o = getComputedStyle(p);
+          if (/hidden|clip|auto|scroll/.test(o.overflowX)) return true;
+        }
+        return false;
+      };
       const wide = [...document.querySelectorAll('body *')]
-        .filter(el => { const b = el.getBoundingClientRect(); return b.width > 0 && b.right > vw + 2; })
+        .filter(el => {
+          const b = el.getBoundingClientRect();
+          return b.width > 0 && b.right > vw + 2 && !clipped(el);
+        })
         .slice(0, 4)
         .map(el => (el.className || el.tagName) + ' → right=' + Math.round(el.getBoundingClientRect().right));
       const cards = [...document.querySelectorAll('.author-card, .tweet, .model')];
       const zeroH = cards.filter(c => c.getBoundingClientRect().height < 20).length;
-      const clipped = [...document.querySelectorAll('.stat .n, .author-name, .sec-name, .tweet-top')]
+      const cut = [...document.querySelectorAll('.stat .n, .author-name, .sec-name, .tweet-top')]
         .filter(el => el.scrollWidth > el.clientWidth + 2).length;
-      return { vw, scrollWidth: doc.scrollWidth, overflowX, wide, cards: cards.length, zeroH, clipped };
+      return { vw, scrollWidth: doc.scrollWidth, overflowX, wide, cards: cards.length, zeroH, clipped: cut };
     })()`);
 
     const label = name.padEnd(16);

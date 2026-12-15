@@ -1,60 +1,79 @@
-/* 归档站样式 · 深色为默认，自动跟随系统亮色 */
+/* 鳄池 · 站点样式
+   视觉基调：交易大厅的深夜。近黑底 + 单一金色高光 + 衬线大标题。
+   不靠图片素材，全部用渐变、描边、字重堆出来 —— 静态站的首要成本是首屏体积。
+   深色为默认，自动跟随系统亮色。 */
 
 :root {
-  --bg: #0d1117;
-  --bg-elev: #161b26;
-  --bg-elev2: #1c2231;
-  --border: #262d3d;
-  --border-soft: #1e2432;
-  --text: #e6e9f0;
-  --text-2: #a4adc0;
-  --text-3: #6b7488;
-  --brand: #e8a33d;
-  --brand-soft: rgba(232, 163, 61, 0.12);
-  --up: #e5484d;
-  --down: #30a46c;
-  --s: #e8a33d;
-  --a: #5ba8d8;
-  --b: #6b7488;
+  /* 底色压到接近纯黑，让金色有对比空间。原 #0d1117 偏蓝偏灰，
+     金色压不住，整屏像「深色主题的控件库」而不是「交易大厅」。 */
+  --bg: #07080b;
+  --bg-deep: #040507;
+  --bg-elev: #0d0f14;
+  --bg-elev2: #14171e;
+  --border: #24282f;
+  --border-soft: #171a20;
+  --text: #f0efe9;
+  --text-2: #a8a8a2;
+  --text-3: #6e6f6c;
 
-  /* 圆角阶梯：只有三档。原来散着 8 种取值（2/3/5/7/8/10px 混用），
-     同一屏里 7px 和 8px 并排出现，肉眼说不清哪不对但就是糙。 */
-  --radius-sm: 6px;   /* 小控件：标签、代码、缩略块 */
-  --radius: 12px;     /* 卡片、面板 */
-  --radius-lg: 16px;  /* 首屏大面板 */
+  /* 品牌金：三档，用于渐变与高光 */
+  --brand: #e8b03f;
+  --brand-hi: #f7d27a;
+  --brand-lo: #a3731b;
+  --brand-soft: rgba(232, 176, 63, 0.1);
+  --brand-line: rgba(232, 176, 63, 0.28);
 
-  /* 层次：靠「边框 + 极轻投影」两层，不靠重阴影。
-     深色底下纯阴影几乎不可见，必须配合边框才有立体感。 */
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.24);
-  --shadow: 0 2px 8px rgba(0, 0, 0, 0.28), 0 1px 2px rgba(0, 0, 0, 0.2);
-  --shadow-lift: 0 8px 24px rgba(0, 0, 0, 0.34), 0 2px 6px rgba(0, 0, 0, 0.22);
+  --up: #ff4d4f;
+  --down: #2fbf71;
+  --s: #e8b03f;
+  --a: #6ba8d8;
+  --b: #7a7d84;
+
+  /* 圆角收敛到「接近直角」：直角 + 细金线更像交易终端，
+     圆角胶囊更像消费级 App。这里只保留极小圆角给可点区域做缓冲。 */
+  --radius-sm: 3px;
+  --radius: 4px;
+  --radius-lg: 6px;
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.5);
+  --shadow: 0 2px 10px rgba(0, 0, 0, 0.55), 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-lift: 0 10px 30px rgba(0, 0, 0, 0.6), 0 2px 8px rgba(0, 0, 0, 0.45);
+
+  --rail-w: 268px;
 
   --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
   --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
     "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  /* 衬线只用在标题：这是「旧钱」「报纸头版」的信号。
+     中文衬线走思源宋/宋体，Windows 上没有思源时退到 SimSun，仍是衬线骨架。 */
+  --serif: Georgia, "Times New Roman", "Songti SC", "STSong", "Source Han Serif SC",
+    "Noto Serif CJK SC", "SimSun", serif;
 }
 
 @media (prefers-color-scheme: light) {
   :root {
-    --bg: #fbfaf7;
-    --bg-elev: #ffffff;
-    --bg-elev2: #f4f1ea;
-    --border: #e2ddd2;
-    --border-soft: #eae5db;
-    --text: #1d1a15;
-    --text-2: #57503f;
-    --text-3: #8a8374;
-    --brand: #b45309;
-    --brand-soft: rgba(180, 83, 9, 0.08);
-    --up: #c62f35;
-    --down: #157f3c;
-    --s: #b45309;
-    --a: #1f6fa8;
-    --b: #8a8374;
-    /* 浅色底上阴影要更淡，否则像脏了；主要靠边框分层 */
-    --shadow-sm: 0 1px 2px rgba(29, 26, 21, 0.06);
-    --shadow: 0 2px 8px rgba(29, 26, 21, 0.07), 0 1px 2px rgba(29, 26, 21, 0.05);
-    --shadow-lift: 0 8px 24px rgba(29, 26, 21, 0.1), 0 2px 6px rgba(29, 26, 21, 0.06);
+    --bg: #f5f1e7;
+    --bg-deep: #ece7db;
+    --bg-elev: #fffdf8;
+    --bg-elev2: #f0ebdf;
+    --border: #d8d0be;
+    --border-soft: #e5ddcd;
+    --text: #14120c;
+    --text-2: #4e483a;
+    --text-3: #857c68;
+    --brand: #8a5c11;
+    --brand-hi: #b8791a;
+    --brand-lo: #5e3d05;
+    --brand-soft: rgba(138, 92, 17, 0.08);
+    --brand-line: rgba(138, 92, 17, 0.25);
+    --up: #c1272d;
+    --down: #0f7a3d;
+    --s: #8a5c11;
+    --a: #1c5f96;
+    --b: #857c68;
+    --shadow-sm: 0 1px 2px rgba(20, 18, 12, 0.07);
+    --shadow: 0 2px 10px rgba(20, 18, 12, 0.08), 0 1px 2px rgba(20, 18, 12, 0.05);
+    --shadow-lift: 0 10px 28px rgba(20, 18, 12, 0.13), 0 2px 6px rgba(20, 18, 12, 0.07);
   }
 }
 
@@ -68,6 +87,11 @@ body {
   line-height: 1.7;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+  /* 顶部一层极淡的金色暖光，像台灯打在桌面上。固定不动，滚动时
+     内容在光下移动，是「深夜看盘」最省成本的气氛。 */
+  background-image:
+    radial-gradient(120% 60% at 50% -10%, rgba(232, 176, 63, 0.07), transparent 60%);
+  background-attachment: fixed;
 }
 
 /* 中文不用负字距。负 tracking 是为西文大字标题设计的，套到汉字上会让
@@ -77,47 +101,214 @@ h1, h2, h3, .profile-title, .dash-num { letter-spacing: 0; }
 a { color: inherit; text-decoration: none; }
 a:hover { color: var(--brand); }
 
-.wrap { max-width: 1080px; margin: 0 auto; padding: 0 22px; }
+.wrap { max-width: 1040px; margin: 0 auto; padding: 0 22px; }
 
-/* ---------- 顶栏 ---------- */
+/* ---------- 品牌标 ---------- */
+.croc-mark { width: 26px; height: 26px; flex: none; display: block; }
+.croc-mark.sm { width: 20px; height: 20px; }
+/* 悬停时标轻微发光，像金子被擦亮 */
+.brandmark:hover .croc-mark { filter: drop-shadow(0 0 8px var(--brand-line)); }
+
+/* ---------- 左侧固定栏 ---------- */
+/* 全站导航 + 捐助都在这一栏。之所以放在 shell() 里一次性注入，是因为
+   首页/检索/作者/人物志/系统文五个渲染入口共用同一个外壳。 */
+.rail {
+  position: fixed; inset: 0 auto 0 0; width: var(--rail-w); z-index: 50;
+  border-right: 1px solid var(--border-soft);
+  background: linear-gradient(180deg, var(--bg-deep), var(--bg) 42%);
+  overflow-y: auto; overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.rail-in {
+  min-height: 100%; padding: 26px 20px 20px;
+  display: flex; flex-direction: column; gap: 26px;
+}
+.rail .brandmark {
+  display: flex; align-items: center; gap: 11px;
+  padding-bottom: 22px; border-bottom: 1px solid var(--border-soft);
+}
+.bm-txt { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.bm-name {
+  font-family: var(--serif); font-size: 19px; font-weight: 700; line-height: 1.15;
+  letter-spacing: .02em;
+  background: linear-gradient(100deg, var(--brand-hi), var(--brand) 55%, var(--brand-lo));
+  -webkit-background-clip: text; background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+.bm-sub {
+  font-style: normal; font-family: var(--mono); font-size: 9.5px;
+  letter-spacing: .14em; text-transform: uppercase; color: var(--text-3);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+.raillink { display: flex; flex-direction: column; gap: 1px; }
+.raillink a {
+  display: flex; align-items: baseline; gap: 11px;
+  padding: 9px 10px; font-size: 13.5px; color: var(--text-2);
+  border-left: 2px solid transparent;
+  transition: background .16s, color .16s, border-color .16s;
+}
+.raillink a:hover {
+  color: var(--brand); background: var(--brand-soft); border-left-color: var(--brand);
+}
+.rl-k {
+  font-family: var(--mono); font-size: 9.5px; color: var(--text-3);
+  letter-spacing: .1em; transition: color .16s;
+}
+.raillink a:hover .rl-k { color: var(--brand); }
+
+/* 栏底固定：捐助卡 + 元信息。用 margin-top:auto 顶到底，
+   但栏内内容过长时（短屏）允许被推下去，不覆盖上方导航。 */
+.rail-bot { margin-top: auto; display: flex; flex-direction: column; gap: 14px; }
+
+.rail-donate {
+  border: 1px solid var(--brand-line); border-radius: var(--radius);
+  background:
+    radial-gradient(120% 90% at 50% 0%, var(--brand-soft), transparent 70%),
+    var(--bg-elev);
+  padding: 14px 14px 13px;
+}
+.rd-h {
+  display: flex; align-items: center; gap: 7px;
+  font-size: 12.5px; color: var(--brand); font-weight: 600;
+  letter-spacing: .02em; margin-bottom: 11px;
+}
+.rd-ico { color: var(--up); font-size: 11px; }
+/* 二维码整块可点：点开是原图，方便另存/长按识别。
+   侧栏宽 268px 减内边距刚好放得下 196px 的正方形，不用缩放失真。 */
+.rd-qr {
+  display: block; background: #fff; padding: 6px; border-radius: 2px;
+  border: 1px solid var(--border); line-height: 0;
+  transition: box-shadow .18s, transform .18s;
+}
+.rd-qr:hover { box-shadow: 0 0 0 1px var(--brand), 0 6px 18px rgba(0, 0, 0, .5); }
+.rd-qr img {
+  width: 100%; height: auto; display: block; image-rendering: pixelated;
+  /* 图片自带白底，而不是只靠外层容器：用户右键「图片另存为」时
+     拿到的是图片本身，透明底会让二维码在某些看图器里变成黑底白点，扫不出。 */
+  background: #fff;
+}
+.rd-copy {
+  margin-top: 11px; font-size: 11px; line-height: 1.65; color: var(--text-3);
+}
+.rail-meta {
+  display: flex; justify-content: space-between; gap: 8px;
+  font-family: var(--mono); font-size: 10px; color: var(--text-3);
+  letter-spacing: .06em; text-transform: uppercase;
+  padding-top: 4px;
+}
+
+/* 主内容整体右移。用 margin 而不是 grid：页面内部大量 .wrap 已是
+   居中容器，套 grid 会让所有 max-width 双重生效，宽度算起来很绕。 */
+.stage { margin-left: var(--rail-w); min-width: 0; }
+
+/* ---------- 顶栏（仅窄屏） ---------- */
 .topbar {
   border-bottom: 1px solid var(--border-soft);
-  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  background: color-mix(in srgb, var(--bg) 92%, transparent);
   position: sticky; top: 0; z-index: 40;
-  backdrop-filter: saturate(150%) blur(12px);
+  backdrop-filter: saturate(140%) blur(14px);
+  display: none;
 }
 .topbar .wrap {
   display: flex; align-items: center; justify-content: space-between;
-  height: 58px; gap: 16px;
+  height: 54px; gap: 16px;
 }
-.brandmark { display: flex; align-items: center; gap: 9px; font-weight: 600; letter-spacing: .2px; }
-.brandmark .dot {
-  width: 8px; height: 8px; border-radius: 50%;
-  background: var(--brand);
-  box-shadow: 0 0 0 4px var(--brand-soft), 0 0 12px 1px color-mix(in srgb, var(--brand) 45%, transparent);
-}
+.brandmark b { font-family: var(--serif); font-size: 16px; font-weight: 700; }
 .topnav { display: flex; gap: 4px; font-size: 13px; color: var(--text-2); }
-.topnav a {
-  padding: 5px 10px; border-radius: var(--radius-sm); transition: background .15s, color .15s;
-}
-.topnav a:hover { color: var(--brand); background: var(--bg-elev2); }
+.topnav a { padding: 5px 10px; border-radius: var(--radius-sm); transition: background .15s, color .15s; }
+.topnav a:hover { color: var(--brand); background: var(--brand-soft); }
+.brandmark { display: flex; align-items: center; gap: 9px; }
 
 /* ---------- 头部 ---------- */
-.hero { padding: 58px 0 36px; border-bottom: 1px solid var(--border-soft); position: relative; }
-/* 顶部一道极淡的品牌光晕，给首屏一点纵深，不靠图片素材 */
+.hero {
+  padding: 76px 0 44px; border-bottom: 1px solid var(--border-soft); position: relative;
+  overflow: hidden;
+}
+/* 一道斜切的金色光带，从右上打下来。比居中的对称光晕更有方向感，
+   也更像交易大厅的强光。 */
 .hero::before {
-  content: ""; position: absolute; inset: -60px 0 auto 0; height: 220px;
-  background: radial-gradient(60% 100% at 50% 0%, var(--brand-soft), transparent 70%);
-  pointer-events: none; opacity: .75;
+  content: ""; position: absolute; inset: -30% -10% auto auto;
+  width: 70%; height: 190%;
+  background: linear-gradient(155deg, rgba(232, 176, 63, .13), transparent 55%);
+  transform: skewX(-14deg); pointer-events: none;
+}
+/* 底部一条渐隐的金线，收住整个首屏 */
+.hero::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px;
+  background: linear-gradient(90deg, var(--brand), transparent 65%);
+  opacity: .5;
 }
 .hero > .wrap { position: relative; }
 .kicker {
-  display: inline-block; font-size: 12px; letter-spacing: 1.6px;
-  text-transform: uppercase; color: var(--brand); margin-bottom: 14px;
+  display: inline-flex; align-items: center; gap: 10px;
+  font-size: 11px; letter-spacing: .22em;
+  text-transform: uppercase; color: var(--brand); margin-bottom: 20px;
   font-family: var(--mono);
 }
-h1 { font-size: 34px; line-height: 1.25; font-weight: 600; }
-.lede { color: var(--text-2); margin-top: 12px; max-width: 640px; font-size: 15px; }
+.kc-bar { width: 26px; height: 1px; background: var(--brand); display: block; }
+
+/* 头版大标：衬线 + 金属渐变 + 极紧行高。
+   这是整个站点唯一允许「大」的地方，其余一律克制。 */
+.masthead {
+  font-family: var(--serif);
+  font-size: clamp(44px, 7vw, 78px); line-height: .98; font-weight: 700;
+  letter-spacing: -.01em;
+  background: linear-gradient(178deg, #fff6dc 6%, var(--brand-hi) 34%, var(--brand) 58%, var(--brand-lo) 96%);
+  -webkit-background-clip: text; background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 2px 20px rgba(232, 176, 63, .16));
+}
+h1 { font-size: 34px; line-height: 1.25; font-weight: 600; font-family: var(--serif); }
+
+/* 大标下面的一根横线 + 右侧小字：头版的分隔线。
+   纯装饰，但它把「标题区」和「正文区」在视觉上分成两截，
+   否则大标题下面是空的，版面会显得没压住。 */
+.hero-rule {
+  display: flex; align-items: center; gap: 14px;
+  margin-top: 22px; max-width: 660px;
+}
+.hero-rule span { flex: 1; height: 1px; background: var(--border); }
+.hero-rule i {
+  font-style: normal; font-family: var(--mono); font-size: 10.5px;
+  color: var(--text-3); letter-spacing: .1em; text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.lede {
+  color: var(--text-2); margin-top: 18px; max-width: 660px; font-size: 15.5px;
+  line-height: 1.8;
+}
+
+/* ---------- 跑马灯（首屏底部的人物滚动条） ---------- */
+/* 纯 CSS 动画，不引 JS。内容重复两遍是为了无缝循环；
+   首尾各留一半宽度，位移到 -50% 时正好接上。 */
+.ticker {
+  border-top: 1px solid var(--border-soft);
+  border-bottom: 1px solid var(--border-soft);
+  background: var(--bg-deep);
+  overflow: hidden; padding: 10px 0;
+  mask-image: linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent);
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent);
+}
+.ticker-track {
+  display: flex; gap: 34px; width: max-content;
+  animation: tick 46s linear infinite;
+}
+.ticker:hover .ticker-track { animation-play-state: paused; }
+@keyframes tick { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+@media (prefers-reduced-motion: reduce) {
+  .ticker-track { animation: none; }
+}
+.tick {
+  display: inline-flex; align-items: baseline; gap: 8px;
+  font-family: var(--mono); font-size: 11.5px; color: var(--text-3);
+  letter-spacing: .04em; white-space: nowrap;
+}
+.tick b { color: var(--text-2); font-weight: 500; }
+.tick i { color: var(--brand); font-style: normal; }
+.tick .up { color: var(--up); }
+.tick .dn { color: var(--down); }
 
 /* ---------- 统计条 ---------- */
 .statbar {
@@ -132,29 +323,39 @@ h1 { font-size: 34px; line-height: 1.25; font-weight: 600; }
 
 /* ---------- 首页统计头部 ---------- */
 .dash {
-  margin: 30px 0 8px; border: 1px solid var(--border-soft); border-radius: var(--radius-lg);
+  margin: 34px 0 8px; border: 1px solid var(--border); border-radius: var(--radius-lg);
   background: var(--bg-elev); overflow: hidden; box-shadow: var(--shadow);
+  position: relative;
+}
+/* 顶部一道金线，给这块最大的面板定调 */
+.dash::before {
+  content: ""; position: absolute; top: 0; left: 0; right: 0; height: 2px;
+  background: linear-gradient(90deg, var(--brand), var(--brand-lo) 40%, transparent 88%);
 }
 .dash-main {
-  padding: 28px 26px 24px; border-bottom: 1px solid var(--border-soft);
+  padding: 30px 28px 26px; border-bottom: 1px solid var(--border-soft);
   display: flex; flex-direction: column; gap: 2px;
-  background: linear-gradient(180deg, color-mix(in srgb, var(--brand) 4%, transparent), transparent 65%);
+  background: linear-gradient(180deg, rgba(232, 176, 63, 0.05), transparent 70%);
 }
+/* 全站最大的数字：金属渐变 + 等宽。这是「总资产」的位置。 */
 .dash-num {
-  font-family: var(--mono); font-size: 46px; font-weight: 600; line-height: 1.05;
-  letter-spacing: -2px; color: var(--brand);
+  font-family: var(--mono); font-size: clamp(44px, 6.4vw, 66px); font-weight: 700;
+  line-height: 1; letter-spacing: -.03em;
+  background: linear-gradient(180deg, var(--brand-hi), var(--brand) 62%, var(--brand-lo));
+  -webkit-background-clip: text; background-clip: text;
+  -webkit-text-fill-color: transparent;
 }
-.dash-cap { font-size: 13px; color: var(--text-2); }
+.dash-cap { font-size: 13.5px; color: var(--text-2); margin-top: 6px; }
 .dash-span {
   font-family: var(--mono); font-size: 11.5px; color: var(--text-3);
-  letter-spacing: .5px; margin-top: 6px;
+  letter-spacing: .5px; margin-top: 8px;
 }
 .dash-kpis {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
   gap: 1px; background: var(--border-soft);
 }
 .kpi { background: var(--bg-elev); padding: 15px 18px; }
-.kpi-n { font-family: var(--mono); font-size: 20px; font-weight: 600; letter-spacing: -.5px; }
+.kpi-n { font-family: var(--mono); font-size: 21px; font-weight: 600; letter-spacing: -.5px; }
 .kpi-l { font-size: 11.5px; color: var(--text-3); margin-top: 1px; letter-spacing: .3px; }
 
 .dash-charts {
@@ -170,7 +371,7 @@ h1 { font-size: 34px; line-height: 1.25; font-weight: 600; }
 
 /* 分级堆叠条 */
 .gbar {
-  display: flex; height: 9px; border-radius: 5px; overflow: hidden;
+  display: flex; height: 9px; border-radius: 2px; overflow: hidden;
   background: var(--bg-elev2); gap: 1px;
 }
 .gbar span { display: block; height: 100%; }
@@ -183,7 +384,7 @@ h1 { font-size: 34px; line-height: 1.25; font-weight: 600; }
   display: inline-flex; align-items: baseline; gap: 5px;
   font-size: 11.5px; color: var(--text-2); font-family: var(--mono);
 }
-.gdot { width: 7px; height: 7px; border-radius: 2px; display: inline-block; }
+.gdot { width: 7px; height: 7px; border-radius: 1px; display: inline-block; }
 .gleg b { color: var(--text); font-weight: 600; }
 .gleg em { color: var(--text-3); font-style: normal; font-size: 10.5px; }
 
@@ -197,14 +398,16 @@ h1 { font-size: 34px; line-height: 1.25; font-weight: 600; }
    压扁，导致 1637 条和 729 条的柱高比例失真（实测跑成 50:33 而非 100:45） */
 .ytrack { flex: 1; display: flex; align-items: flex-end; justify-content: center; min-height: 0; }
 .ytrack span {
-  width: 100%; max-width: 34px; background: var(--brand); opacity: .38;
-  border-radius: 3px 3px 0 0; transition: opacity .15s; flex: none;
+  width: 100%; max-width: 34px;
+  background: linear-gradient(180deg, var(--brand-hi), var(--brand) 40%, var(--brand-lo));
+  opacity: .55;
+  border-radius: 1px 1px 0 0; transition: opacity .15s; flex: none;
 }
-.ycol:hover .ytrack span { opacity: .85; }
+.ycol:hover .ytrack span { opacity: 1; }
 .ycol i { font-style: normal; font-family: var(--mono); font-size: 10.5px; color: var(--text-3); text-align: center; }
 
 /* ---------- 人物志正文 ---------- */
-.profile-title { font-size: 32px; max-width: 780px; line-height: 1.32; }
+.profile-title { font-size: 34px; max-width: 780px; line-height: 1.28; font-family: var(--serif); font-weight: 700; }
 .profile-meta {
   display: flex; flex-wrap: wrap; gap: 7px 14px; margin-top: 16px;
   font-size: 12px; color: var(--text-3); font-family: var(--mono);
@@ -216,33 +419,39 @@ h1 { font-size: 34px; line-height: 1.25; font-weight: 600; }
 }
 
 .toc {
-  border: 1px solid var(--border-soft); border-radius: var(--radius);
+  border: 1px solid var(--border-soft); border-left: 2px solid var(--brand);
+  border-radius: 0 var(--radius) var(--radius) 0;
   background: var(--bg-elev); padding: 18px 22px; margin-bottom: 38px; max-width: 620px;
   box-shadow: var(--shadow-sm);
 }
-.toc-t { font-size: 11.5px; color: var(--text-3); letter-spacing: 1.2px; margin-bottom: 10px; }
+.toc-t {
+  font-size: 10.5px; color: var(--text-3); letter-spacing: .2em;
+  margin-bottom: 12px; text-transform: uppercase; font-family: var(--mono);
+}
 .toc ol { margin-left: 20px; font-size: 13.5px; color: var(--text-2); line-height: 1.95; }
 .toc a:hover { color: var(--brand); }
 
-/* 目录锚点跳转后，标题不能被 58px 的固定顶栏压住。
+/* 目录锚点跳转后，标题不能被 54px 的固定顶栏压住（窄屏）。
+   宽屏没有顶栏，但留同样的余量不影响观感。
    scroll-margin-top 比 JS 监听滚动便宜得多，也不会有跳动。 */
-.prose h2[id], .prose h3[id] { scroll-margin-top: 76px; }
+.prose h2[id], .prose h3[id] { scroll-margin-top: 72px; }
 
 /* 正文排版：中文长文靠「行高 + 段距」建立呼吸感，不靠字号堆。
    15.5px/1.9 的行高比默认 1.85 松一点，长段落连续阅读不累。 */
-.prose { max-width: 700px; font-size: 15.5px; line-height: 1.9; }
+.prose { max-width: 700px; font-size: 15.5px; line-height: 1.92; }
 .prose p { margin: 0 0 21px; }
 .prose h2 {
-  font-size: 23px; margin: 52px 0 18px; padding-top: 26px;
-  border-top: 1px solid var(--border-soft); font-weight: 600;
+  font-size: 25px; margin: 54px 0 18px; padding-top: 26px;
+  border-top: 1px solid var(--border-soft); font-weight: 700; font-family: var(--serif);
 }
 .prose h2:first-child { margin-top: 0; padding-top: 0; border-top: none; }
-.prose h3 { font-size: 16.5px; margin: 34px 0 12px; color: var(--brand); }
+.prose h3 { font-size: 17px; margin: 34px 0 12px; color: var(--brand); font-family: var(--serif); }
 .prose strong { font-weight: 600; color: var(--text); }
 .prose blockquote {
-  border-left: 3px solid var(--brand); background: var(--brand-soft);
+  border-left: 2px solid var(--brand); background: var(--brand-soft);
   padding: 16px 20px; margin: 0 0 22px; border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
   font-size: 14.5px; color: var(--text-2); line-height: 1.85;
+  font-family: var(--serif);
 }
 .prose blockquote p { margin: 0; }
 .prose blockquote p + p { margin-top: 12px; }
@@ -253,7 +462,7 @@ h1 { font-size: 34px; line-height: 1.25; font-weight: 600; }
   font-family: var(--mono); font-size: 13px; background: var(--bg-elev2);
   padding: 1px 6px; border-radius: var(--radius-sm); color: var(--brand);
 }
-.prose a { color: var(--brand); border-bottom: 1px solid var(--brand-soft); }
+.prose a { color: var(--brand); border-bottom: 1px solid var(--brand-line); }
 
 /* 表格：外层容器负责横向滚动。窄屏下 5 列表格强行压扁会把每列挤成一列字，
    而长文里的表格（经历时间线、年度收益）恰恰是列多的那种。 */
@@ -267,9 +476,9 @@ h1 { font-size: 34px; line-height: 1.25; font-weight: 600; }
   vertical-align: top;
 }
 .tbl th {
-  font-size: 11.5px; font-weight: 600; color: var(--text-3);
-  letter-spacing: .6px; white-space: nowrap;
-  border-bottom: 1px solid var(--border);
+  font-size: 11px; font-weight: 600; color: var(--brand);
+  letter-spacing: .12em; white-space: nowrap; text-transform: uppercase;
+  border-bottom: 1px solid var(--brand-line); font-family: var(--mono);
 }
 .tbl tbody tr:last-child td { border-bottom: none; }
 .tbl tbody tr { transition: background .12s; }
@@ -307,36 +516,43 @@ h1 { font-size: 34px; line-height: 1.25; font-weight: 600; }
 
 @media (max-width: 720px) {
   .dash-charts { grid-template-columns: 1fr; }
-  .dash-num { font-size: 38px; }
   .prose { font-size: 15px; }
-  .profile-title { font-size: 25px; }
+  .profile-title { font-size: 26px; }
 }
 
 /* ---------- 作者卡 ---------- */
 /* grid-auto-rows: 1fr 让「跨行」的卡片也等高 —— 默认每个隐式行按自身内容
    定高，作者数是奇数时第二行会明显比第一行高，视觉上像排版出错。 */
-.author-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(318px, 1fr)); gap: 16px; grid-auto-rows: 1fr; }
+.author-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 14px; grid-auto-rows: 1fr; }
 .author-card {
-  background: var(--bg-elev); border: 1px solid var(--border-soft);
+  position: relative; background: var(--bg-elev); border: 1px solid var(--border-soft);
   border-radius: var(--radius); padding: 22px; display: flex; flex-direction: column;
-  box-shadow: var(--shadow-sm);
-  transition: border-color .18s, transform .18s, box-shadow .18s;
+  box-shadow: var(--shadow-sm); overflow: hidden;
+  transition: border-color .18s, transform .18s, box-shadow .18s, background .18s;
+}
+/* 底部一条金线，悬停时从左铺开到满。这是「被点亮的交易席位」。 */
+.author-card::after {
+  content: ""; position: absolute; left: 0; bottom: 0; height: 2px; width: 0;
+  background: linear-gradient(90deg, var(--brand), var(--brand-hi));
+  transition: width .28s ease;
 }
 .author-card:hover {
-  border-color: color-mix(in srgb, var(--brand) 55%, var(--border-soft));
+  border-color: var(--brand-line);
   transform: translateY(-3px); box-shadow: var(--shadow-lift);
+  background: var(--bg-elev2);
 }
+.author-card:hover::after { width: 100%; }
 .author-head { display: flex; align-items: center; gap: 12px; margin-bottom: 13px; }
 .avatar {
   width: 44px; height: 44px; border-radius: 50%; flex: none;
-  background: linear-gradient(135deg, var(--brand-soft), var(--bg-elev2));
-  border: 1px solid var(--border);
-  display: grid; place-items: center; font-size: 17px; font-weight: 600; color: var(--brand);
-  font-family: var(--mono);
+  background: linear-gradient(140deg, var(--brand-soft), var(--bg-elev2));
+  border: 1px solid var(--brand-line);
+  display: grid; place-items: center; font-size: 17px; font-weight: 700; color: var(--brand);
+  font-family: var(--serif);
 }
 .author-name { font-weight: 600; font-size: 16px; letter-spacing: .1px; }
 .author-handle { font-size: 12.5px; color: var(--text-3); font-family: var(--mono); }
-.author-focus { font-size: 13.5px; color: var(--text-2); margin-bottom: 14px; flex: 1; line-height: 1.68; }
+.author-focus { font-size: 13.5px; color: var(--text-2); margin-bottom: 14px; flex: 1; line-height: 1.7; }
 .author-meta {
   display: flex; gap: 14px; font-size: 12px; color: var(--text-3);
   border-top: 1px solid var(--border-soft); padding-top: 13px; font-family: var(--mono);
@@ -345,13 +561,13 @@ h1 { font-size: 34px; line-height: 1.25; font-weight: 600; }
 
 /* 首页卡片上的交易系统一句话摘要 */
 .sys-brief {
-  font-size: 12.5px; color: var(--text-2); line-height: 1.68;
+  font-size: 12.5px; color: var(--text-2); line-height: 1.7;
   background: var(--bg-elev2); border-left: 2px solid var(--brand);
   border-radius: 0 var(--radius-sm) var(--radius-sm) 0; padding: 10px 12px; margin-bottom: 14px;
 }
 .sys-brief-k {
-  display: block; font-family: var(--mono); font-size: 10.5px;
-  color: var(--brand); letter-spacing: .04em; margin-bottom: 4px;
+  display: block; font-family: var(--mono); font-size: 9.5px;
+  color: var(--brand); letter-spacing: .14em; margin-bottom: 5px; text-transform: uppercase;
 }
 
 /* ---------- 交易系统总结（作者页） ---------- */
@@ -359,7 +575,7 @@ h1 { font-size: 34px; line-height: 1.25; font-weight: 600; }
 .sys-tag {
   font-family: var(--mono); font-size: 11.5px; color: var(--text-2);
   background: var(--bg-elev2); border: 1px solid var(--border-soft);
-  border-radius: 999px; padding: 4px 11px;
+  border-radius: var(--radius-sm); padding: 4px 11px;
 }
 .sys-lead {
   font-size: 14.5px; line-height: 1.85; color: var(--text-2);
@@ -369,13 +585,14 @@ h1 { font-size: 34px; line-height: 1.25; font-weight: 600; }
 .sys-row {
   display: grid; grid-template-columns: 104px 1fr; gap: 16px;
   padding: 14px 15px; border-radius: var(--radius-sm); transition: background .15s;
+  border-left: 1px solid transparent;
 }
-.sys-row:hover { background: var(--bg-elev); }
+.sys-row:hover { background: var(--bg-elev); border-left-color: var(--brand); }
 .sys-k {
-  font-family: var(--mono); font-size: 12px; color: var(--brand);
-  padding-top: 2px; letter-spacing: .02em;
+  font-family: var(--mono); font-size: 11.5px; color: var(--brand);
+  padding-top: 3px; letter-spacing: .1em; text-transform: uppercase;
 }
-.sys-v { font-size: 13.8px; line-height: 1.78; color: var(--text); }
+.sys-v { font-size: 13.8px; line-height: 1.8; color: var(--text); }
 .sys-s {
   margin-top: 7px; font-size: 11.5px; color: var(--text-3);
   font-family: var(--mono);
@@ -393,9 +610,14 @@ h1 { font-size: 34px; line-height: 1.25; font-weight: 600; }
 }
 
 /* ---------- 章节 ---------- */
-section.block { padding: 48px 0; border-top: 1px solid var(--border-soft); }
-h2 { font-size: 21px; font-weight: 600; }
-h2 .sub { font-size: 13px; color: var(--text-3); font-weight: 400; margin-left: 10px; }
+section.block { padding: 52px 0; border-top: 1px solid var(--border-soft); }
+/* 章节标题：小号衬线 + 上方一道短金线，像报纸的栏目分隔 */
+h2 { font-size: 22px; font-weight: 700; font-family: var(--serif); display: flex; align-items: baseline; flex-wrap: wrap; gap: 10px; }
+h2::before {
+  content: ""; width: 18px; height: 2px; background: var(--brand);
+  display: inline-block; align-self: center; flex: none;
+}
+h2 .sub { font-size: 12.5px; color: var(--text-3); font-weight: 400; margin-left: 0; font-family: var(--sans); }
 .section-desc { color: var(--text-2); font-size: 14px; margin-top: 6px; }
 
 /* ---------- 工具条 / 筛选 ---------- */
@@ -403,9 +625,9 @@ h2 .sub { font-size: 13px; color: var(--text-3); font-weight: 400; margin-left: 
   display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
   margin: 24px 0 22px;
 }
-.chips { display: flex; flex-wrap: wrap; gap: 7px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip {
-  font-size: 12.5px; padding: 6px 13px; border-radius: 999px;
+  font-size: 12.5px; padding: 6px 13px; border-radius: var(--radius-sm);
   border: 1px solid var(--border); color: var(--text-2); cursor: pointer;
   background: transparent; font-family: inherit; transition: all .15s;
   white-space: nowrap;
@@ -426,31 +648,31 @@ h2 .sub { font-size: 13px; color: var(--text-3); font-weight: 400; margin-left: 
 .search::placeholder { color: var(--text-3); }
 
 /* ---------- 推文卡 ---------- */
-.tweets { display: flex; flex-direction: column; gap: 12px; }
+.tweets { display: flex; flex-direction: column; gap: 10px; }
 .tweet {
   background: var(--bg-elev); border: 1px solid var(--border-soft);
   border-radius: var(--radius); padding: 18px 20px;
   box-shadow: var(--shadow-sm);
-  transition: border-color .16s, box-shadow .16s;
+  transition: border-color .16s, box-shadow .16s, background .16s;
 }
-.tweet:hover { border-color: var(--border); box-shadow: var(--shadow); }
-.tweet.g-S { border-left: 3px solid var(--s); }
-.tweet.g-A { border-left: 3px solid var(--a); }
+.tweet:hover { border-color: var(--border); box-shadow: var(--shadow); background: var(--bg-elev2); }
+.tweet.g-S { border-left: 2px solid var(--s); }
+.tweet.g-A { border-left: 2px solid var(--a); }
 .tweet-top {
   display: flex; align-items: center; gap: 9px; flex-wrap: wrap;
   font-size: 12px; color: var(--text-3); font-family: var(--mono); margin-bottom: 10px;
 }
 .grade {
-  font-weight: 700; font-size: 11px; padding: 1px 7px; border-radius: var(--radius-sm);
-  letter-spacing: .5px;
+  font-weight: 700; font-size: 10.5px; padding: 1px 7px; border-radius: 2px;
+  letter-spacing: .1em;
 }
-.grade.S { color: var(--s); background: var(--brand-soft); border: 1px solid color-mix(in srgb, var(--s) 35%, transparent); }
+.grade.S { color: var(--s); background: var(--brand-soft); border: 1px solid var(--brand-line); }
 .grade.A { color: var(--a); background: color-mix(in srgb, var(--a) 12%, transparent); border: 1px solid color-mix(in srgb, var(--a) 32%, transparent); }
 .grade.B { color: var(--b); border: 1px solid var(--border); }
 .grade.C { color: var(--text-3); border: 1px solid var(--border); opacity: .75; }
 .tweet.g-C { opacity: .82; }
 .sec-label { color: var(--text-2); }
-.tweet-body { font-size: 14.5px; line-height: 1.78; white-space: pre-wrap; word-break: break-word; }
+.tweet-body { font-size: 14.5px; line-height: 1.8; white-space: pre-wrap; word-break: break-word; }
 .tweet-body.clamped {
   display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical;
   overflow: hidden;
@@ -473,10 +695,10 @@ h2 .sub { font-size: 13px; color: var(--text-3); font-weight: 400; margin-left: 
 .model {
   background: var(--bg-elev); border: 1px solid var(--border-soft);
   border-radius: var(--radius); padding: 16px 18px; font-size: 13.8px;
-  line-height: 1.72; transition: border-color .16s, box-shadow .16s;
+  line-height: 1.75; transition: border-color .16s, box-shadow .16s;
   box-shadow: var(--shadow-sm);
 }
-.model:hover { border-color: var(--border); box-shadow: var(--shadow); }
+.model:hover { border-color: var(--brand-line); box-shadow: var(--shadow); }
 .model .ref { font-family: var(--mono); font-size: 11px; color: var(--brand); margin-right: 7px; }
 .model .sec { display: block; margin-top: 10px; font-size: 11.5px; color: var(--text-3); font-family: var(--mono); }
 /* 观点卡的原文链接：默认就带下划线，避免读者以为又是不可点的 id 文本 */
@@ -484,32 +706,36 @@ h2 .sub { font-size: 13px; color: var(--text-3); font-weight: 400; margin-left: 
 .model .sec a.src:hover { opacity: 1; }
 
 /* ---------- 板块总览 ---------- */
-.section-matrix { margin-top: 18px; display: flex; flex-direction: column; gap: 2px; }
+.section-matrix { margin-top: 20px; display: flex; flex-direction: column; gap: 1px; }
 .sec-row {
   display: grid; grid-template-columns: 130px 1fr 52px 68px;
   align-items: center; gap: 14px; padding: 11px 13px;
-  border-radius: var(--radius-sm); transition: background .15s;
+  transition: background .15s;
 }
 .sec-row:hover { background: var(--bg-elev); }
 .sec-name { font-size: 13.5px; color: var(--text); }
-.sec-bar { height: 6px; background: var(--bg-elev2); border-radius: 3px; overflow: hidden; }
+.sec-bar { height: 5px; background: var(--bg-elev2); border-radius: 1px; overflow: hidden; }
 .sec-bar span {
-  display: block; height: 100%; border-radius: 3px; opacity: .8;
-  background: linear-gradient(90deg, color-mix(in srgb, var(--brand) 60%, transparent), var(--brand));
+  display: block; height: 100%; border-radius: 1px;
+  background: linear-gradient(90deg, var(--brand-line), var(--brand));
 }
 .sec-num { font-family: var(--mono); font-size: 13px; text-align: right; color: var(--text); }
 .sec-auth { font-size: 11.5px; color: var(--text-3); font-family: var(--mono); text-align: right; }
 
 /* ---------- 首页检索框 ---------- */
-.hero-search { display: flex; gap: 9px; margin-top: 24px; max-width: 540px; }
+.hero-search { display: flex; gap: 9px; margin-top: 26px; max-width: 540px; }
 .hero-search .search { flex: 1; }
 .btn {
-  padding: 9px 20px; border-radius: var(--radius-sm); border: 1px solid var(--brand);
+  padding: 9px 22px; border-radius: var(--radius-sm); border: 1px solid var(--brand);
   background: var(--brand-soft); color: var(--brand); cursor: pointer;
   font-size: 13.5px; font-family: inherit; font-weight: 600; white-space: nowrap;
-  transition: background .15s, color .15s, transform .1s;
+  letter-spacing: .04em;
+  transition: background .15s, color .15s, transform .1s, box-shadow .15s;
 }
-.btn:hover { background: var(--brand); color: var(--bg); }
+.btn:hover {
+  background: var(--brand); color: #100c02;
+  box-shadow: 0 0 20px rgba(232, 176, 63, .35);
+}
 .btn:active { transform: translateY(1px); }
 
 /* 检索结果里的作者标签 */
@@ -531,7 +757,9 @@ footer {
 footer a { color: var(--text-2); }
 footer a:hover { color: var(--brand); }
 
-/* ---------- 捐助 ---------- */
+/* ---------- 捐助（页脚，宽屏隐藏 —— 宽屏看侧栏那份） ---------- */
+/* 捐助在宽屏由 .rail-donate 承担，页脚这份只在窄屏（无侧栏）时出现，
+   避免同一屏出现两个一模一样的二维码。 */
 .donate {
   margin-top: 22px; border: 1px solid var(--border-soft);
   border-radius: var(--radius); background: var(--bg-elev);
@@ -571,9 +799,26 @@ footer a:hover { color: var(--brand); }
   .donate-body img { width: 176px; height: 176px; }
 }
 
+/* ---------- 响应式：侧栏在 1024px 以下收起，改为顶部条 ---------- */
+@media (min-width: 1024px) {
+  .topbar { display: none; }
+  /* 宽屏有侧栏那份二维码，页脚这份隐藏 —— 否则同一屏出现两个一样的图 */
+  footer .donate { display: none; }
+}
+@media (max-width: 1023px) {
+  .rail { display: none; }
+  .stage { margin-left: 0; }
+  .topbar { display: block; }
+  /* 窄屏没有侧栏，捐助回到页脚 */
+  footer .donate { display: block; }
+}
+
 @media (max-width: 640px) {
-  h1 { font-size: 26px; }
-  .hero { padding: 38px 0 26px; }
+  h1 { font-size: 27px; }
+  .hero { padding: 44px 0 30px; }
   .topnav { display: none; }
   .author-grid { grid-template-columns: 1fr; }
+  .masthead { font-size: clamp(38px, 11vw, 54px); }
+  .sec-row { grid-template-columns: 96px 1fr 44px; }
+  .sec-auth { display: none; }
 }

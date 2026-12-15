@@ -16,6 +16,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .common import BUILD, DATA, ROOT, TEMPLATES, load_config, read_json, safe_slug
+from . import logo
+from .seo import head as seo_head
+from .seo import ld_article, ld_author, ld_home, ld_search, write_robots, write_sitemap
 from .llms import write_all as write_llms
 from .profile import load_profile, load_system, render_profile_body, render_system_body
 from . import systems
@@ -94,6 +97,53 @@ def _model_src(model: dict, rec_url: dict[str, str], rec_date: dict[str, str]) -
     )
 
 
+def _rail(cfg: dict, up: str, extra: str = "") -> str:
+    """左侧固定栏。全站只在这里注入一次 —— shell() 是唯一被所有页面共用的外壳，
+    在 render_home / render_search / render_author / profile.render_body 四处各写
+    一遍的话，迟早会有一处漏改。
+
+    捐助模块也放这里，而不是页脚：页脚在长文底下压着九千多像素，没人滚到底。
+    """
+    site = cfg["site"]
+    brand = site["title"]
+    # 站名里通常带一个中文名 + 一个拉丁名，拆开排版：中文做主体，拉丁名做小字副标。
+    parts = brand.split()
+    cn, latin = (parts[0], " ".join(parts[1:])) if len(parts) > 1 else (brand, "")
+    return f"""<aside class="rail">
+  <div class="rail-in">
+    <a class="brandmark" href="{up}index.html">
+      {logo.mark()}
+      <span class="bm-txt">
+        <b class="bm-name">{esc(cn)}</b>
+        <i class="bm-sub">{esc(latin or site.get('subtitle', ''))}</i>
+      </span>
+    </a>
+
+    <nav class="raillink">
+      <a href="{up}index.html"><span class="rl-k">01</span>全部作者</a>
+      <a href="{up}search.html"><span class="rl-k">02</span>跨作者检索</a>
+      <a href="{up}llms.txt"><span class="rl-k">03</span>llms.txt</a>
+    </nav>
+
+    {extra}
+
+    <div class="rail-bot">
+      <div class="rail-donate" data-donate="rail">
+        <div class="rd-h"><span class="rd-ico" aria-hidden="true">♥</span>请作者喝杯咖啡</div>
+        <a class="rd-qr" href="{up}{DONATE_QR}" target="_blank" rel="noopener">
+          <img src="{up}{DONATE_QR}" alt="微信捐助二维码" width="196" height="196" decoding="async">
+        </a>
+        <p class="rd-copy">一个人手工扒下每位交易员几千条推文，去重、分级、再一条条写出拆解。不接广告、不卖课。扫码随意，一块也是心意。</p>
+      </div>
+      <div class="rail-meta">
+        <span>{esc(site.get('owner', {}).get('name', ''))}</span>
+        <span>自动生成</span>
+      </div>
+    </div>
+  </div>
+</aside>"""
+
+
 def shell(
     cfg: dict,
     title: str,
@@ -103,28 +153,37 @@ def shell(
     extra_script: str = "",
     inline_assets: bool = False,
     head_assets: str = "",
+    rail_extra: str = "",
+    seo: dict | None = None,
 ) -> str:
     """统一的 HTML 外壳。depth=0 表示在根目录。
 
     inline_assets=True 时把 style.css 直接写进 <style>，不再单独发一个 CSS 请求。
     作者页首屏就靠这个把往返次数从 4 次压到 1 次。
+
+    seo 传 seo.head() 需要的参数（path / jsonld / keywords 等）。
+    必须在这里统一注入：SEO 标签散到四个渲染入口各写一遍，站点名一改
+    就会有页面漏改，搜索引擎会把它们当成不同站点、各自稀释权重。
     """
     up = "../" * depth
     site = cfg["site"]
-    favicon = (
-        "data:image/svg+xml,"
-        "%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E"
-        "%3Crect width='32' height='32' rx='7' fill='%230d1117'/%3E"
-        "%3Crect x='7' y='17' width='4' height='8' rx='1' fill='%23e8a33d'/%3E"
-        "%3Crect x='14' y='11' width='4' height='14' rx='1' fill='%23e8a33d'/%3E"
-        "%3Crect x='21' y='7' width='4' height='18' rx='1' fill='%23e8a33d'/%3E"
-        "%3C/svg%3E"
-    )
+    favicon = logo.favicon_uri()
     if inline_assets:
         css = (TEMPLATES / "style.css").read_text(encoding="utf-8")
         style_tag = f"<style>\n{css}\n</style>"
     else:
         style_tag = f'<link rel="stylesheet" href="{up}assets/style.css">'
+
+    seo_tags = ""
+    if seo is not None:
+        seo_tags = seo_head(
+            cfg,
+            title=title,
+            description=description,
+            path=seo.pop("path"),
+            **seo,
+        )
+
     return f"""<!DOCTYPE html>
 <html lang="{site.get('locale', 'zh-CN')}">
 <head>
@@ -134,18 +193,21 @@ def shell(
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>{esc(title)}</title>
 <meta name="description" content="{esc(description)}">
+<meta name="theme-color" content="#07080b">
 <link rel="icon" href="{favicon}">
+{seo_tags}
 {style_tag}{head_assets}
 <script async src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-analytics@latest/lib/analytics.global.js"></script>
 </head>
 <body>
+{_rail(cfg, up, rail_extra)}
+<div class="stage">
 <header class="topbar">
   <div class="wrap">
-    <a class="brandmark" href="{up}index.html"><span class="dot"></span>{esc(site['title'])}</a>
+    <a class="brandmark" href="{up}index.html">{logo.mark("croc-mark sm")}<b>{esc(site['title'])}</b></a>
     <nav class="topnav">
-      <a href="{up}index.html">全部作者</a>
-      <a href="{up}search.html">跨作者检索</a>
-      <a href="{up}llms.txt">llms.txt</a>
+      <a href="{up}index.html">作者</a>
+      <a href="{up}search.html">检索</a>
     </nav>
   </div>
 </header>
@@ -156,7 +218,7 @@ def shell(
     <span>生成于 {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}</span>
   </div>
   <div class="wrap">
-    <details class="donate">
+    <details class="donate" data-donate="foot">
       <summary>
         <span class="donate-ico" aria-hidden="true">♥</span>
         这些归档帮到了你？请作者喝杯咖啡
@@ -172,6 +234,7 @@ def shell(
     </details>
   </div>
 </footer>
+</div>
 {extra_script}
 </body>
 </html>
@@ -289,6 +352,31 @@ def stats_header(t: dict) -> str:
 </div>"""
 
 
+def ticker(archives: list[dict]) -> str:
+    """首屏底部的滚动席位条。
+
+    内容是真数据（作者 / 归档量 / S 级数），不是装饰文案 —— 装饰性的
+    跑马灯只是噪音，真数据才有「交易大厅大屏」的意味。
+
+    实现要点：
+      - 内容重复两遍，位移到 -50% 正好接上首帧，视觉上无缝；
+      - 用 CSS 动画而非 JS，静态站不必为首屏装饰引脚本；
+      - prefers-reduced-motion 下停掉动画（前庭敏感用户会不适）。
+    """
+    items = []
+    for arc in archives:
+        a, st = arc["author"], arc["stats"]
+        cls = "up" if st["s"] >= 3 else ("dn" if st["total"] < 100 else "")
+        arrow = "▲" if cls == "up" else ("▼" if cls == "dn" else "●")
+        items.append(
+            f'<span class="tick"><b>{esc(a["name"])}</b>'
+            f'<span class="{cls}">{arrow}</span>'
+            f'<i>{st["total"]}</i> 条 · S<i>{st["s"]}</i></span>'
+        )
+    row = "".join(items)
+    return f'<div class="ticker"><div class="ticker-track">{row}{row}</div></div>'
+
+
 def render_home(cfg: dict, archives: list[dict]) -> str:
     site = cfg["site"]
     totals = site_totals(archives)
@@ -358,8 +446,9 @@ def render_home(cfg: dict, archives: list[dict]) -> str:
 
     body = f"""<main>
 <div class="hero"><div class="wrap">
-  <div class="kicker">Trader Archive · 自动归档</div>
-  <h1>{esc(site['title'])}</h1>
+  <div class="kicker"><span class="kc-bar"></span>{esc(site.get('tagline', 'Trader Archive · 自动归档'))}</div>
+  <h1 class="masthead">{esc(site['title'])}</h1>
+  <div class="hero-rule"><span></span><i>{esc(site.get('since', ''))} · {totals['total']:,} 条原始语料 · {totals['authors']} 位交易员</i></div>
   <p class="lede">{esc(site['description'])}</p>
   <form class="hero-search" action="search.html" method="get">
     <input class="search" type="search" name="q" placeholder="跨全部作者检索关键词，比如「资金费率」「止损」…" autocomplete="off">
@@ -371,6 +460,8 @@ def render_home(cfg: dict, archives: list[dict]) -> str:
   {stats_header(totals)}
 </div>
 
+{ticker(archives)}
+
 <section class="block" id="authors"><div class="wrap">
   <h2>收录作者<span class="sub">点击进入完整分类归档</span></h2>
   <div class="author-grid" style="margin-top:20px">{''.join(cards)}</div>
@@ -381,7 +472,33 @@ def render_home(cfg: dict, archives: list[dict]) -> str:
   <div class="section-matrix">{section_matrix}</div>
 </div></section>
 </main>"""
-    return shell(cfg, site["title"], site["description"], body, depth=0, inline_assets=True)
+    # 首页 description 要带真实数字与核心关键词：搜索结果里只有这两行字
+    # 决定用户点不点。站点 slogan 那种抽象句子在 SERP 里没有信息量。
+    desc = (
+        f"收录 {totals['authors']} 位实战交易员的 {totals['total']:,} 条公开推文，"
+        f"共 {fmt_chars(totals['chars'])}字，按仓位管理、止损、资金费率、"
+        f"心态等 {totals['sections']} 个主题分区并分级归档，支持全文检索与原文溯源。"
+    )
+    # 关键词按作者名与高频主题生成：读者实际会搜「熬鹰资本 推文」「资金费率 交易员」
+    # 这类长尾，而不是搜站名。站名太新，短期没有搜索量。
+    names = "、".join(a["author"]["name"].split()[0] for a in archives[:8])
+    keywords = (
+        f"{site['title']},交易员推文,加密货币交易,合约交易,资金费率,止损,仓位管理,"
+        f"交易系统,实盘复盘,{names}"
+    )
+    return shell(
+        cfg,
+        site["title"],
+        desc,
+        body,
+        depth=0,
+        inline_assets=True,
+        seo={
+            "path": "index.html",
+            "jsonld": ld_home(cfg, archives),
+            "keywords": keywords,
+        },
+    )
 
 
 def _fm(n: int) -> str:
@@ -491,11 +608,21 @@ def render_search(cfg: dict, archives: list[dict], items: list[dict] | None = No
     return shell(
         cfg,
         f"跨作者检索 · {site['title']}",
-        "在全部作者归档中检索关键词",
+        f"在 {len(archives)} 位交易员的 {total} 条推文中按关键词检索，"
+        f"支持按作者与 S/A/B/C 分级筛选，结果可溯源到原推。",
         body,
         depth=0,
         extra_script=script,
         inline_assets=True,
+        seo={
+            "path": "search.html",
+            "jsonld": ld_search(cfg),
+            # 检索结果页没有独立内容，是被大量组合参数命中的薄页面。
+            # 让它 follow 但不 index，避免产生成千上万个「几乎一样」的入口，
+            # 否则站内权重会被这些空壳页稀释（这是搜索站最常见的自杀方式）。
+            "noindex": True,
+            "keywords": f"{site['title']},交易员推文检索,关键词检索,全文搜索",
+        },
     )
 
 
@@ -616,14 +743,29 @@ def render_author(cfg: dict, arc: dict, boot: dict) -> str:
     )
     appjs = (TEMPLATES / "app.js").read_text(encoding="utf-8")
     script = f"{inline}\n<script>\n{appjs}\n</script>"
+    # 作者页 title 走「姓名 + @handle + 关键词」：读者搜的是人名和账号，
+    # 不是站名。handle 必须进 title，因为 X 上的账号名和显示名经常不一致，
+    # 有人只记得 @thankUcrypto 不记得中文名。
+    sec_names = "、".join(s["label"] for s in sections[:5])
     return shell(
         cfg,
-        f"{a['name']} {a['handle']} · {site['title']}",
-        a["focus"],
+        f"{a['name']} {a['handle']} 推文归档",
+        f"{a['name']}（{a['handle']}）的 {st['total']} 条公开推文归档，"
+        f"其中 {st['s']} 条 S 级精选，覆盖 {sec_names} 等主题，"
+        f"时间跨度 {fmt_date(st['first_date'])} 至 {fmt_date(st['last_date'])}。",
         body,
         depth=1,
         extra_script=script,
         inline_assets=True,
+        seo={
+            "path": f"{a['slug']}/index.html",
+            "jsonld": ld_author(cfg, arc),
+            "og_type": "profile",
+            "keywords": (
+                f"{a['name']},{a['handle'].lstrip('@')},交易员推文,"
+                f"实盘记录,{sec_names},交易系统,{site['title']}"
+            ),
+        },
     )
 
 
@@ -664,6 +806,9 @@ def main(argv: list[str] | None = None) -> int:
     (BUILD / "index.html").write_text(render_home(cfg, archives), encoding="utf-8")
     (BUILD / ".nojekyll").write_text("", encoding="utf-8")
 
+    # 记录每位作者实际产出的长文页，sitemap 只收录真实存在的页面
+    docs_of: dict[str, list[str]] = {}
+
     for arc in archives:
         slug = arc["author"]["slug"]
         out = BUILD / slug
@@ -676,25 +821,39 @@ def main(argv: list[str] | None = None) -> int:
         build_search_text(arc["records"], out)
         (out / "index.html").write_text(render_author(cfg, arc, idx_info), encoding="utf-8")
         # 人物志 / 交易系统：有 Markdown 才产出页面，入口在 render_author 里同步判断
-        for doc, page, desc, renderer in (
-            (load_profile(slug), "profile.html",
-             f"{arc['author']['name']} 的人物画像与交易策略归纳", render_profile_body),
-            (load_system(slug), "system.html",
-             f"{arc['author']['name']} 的交易系统拆解", render_system_body),
+        for doc, page, renderer, kind_cn, desc_tpl in (
+            (load_profile(slug), "profile.html", render_profile_body, "人物志",
+             "从他的自述与实盘记录里还原成长路径、爆仓与翻身的节点、以及他心里那套下注逻辑"),
+            (load_system(slug), "system.html", render_system_body, "交易系统",
+             "按标的、周期、进出场、仓位、止损逐项拆解他的下单规则，每条结论都可溯源到原推"),
         ):
             if not doc:
                 continue
             (out / page).write_text(
                 shell(
                     cfg,
-                    f"{doc['title']} · {cfg['site']['title']}",
-                    desc,
+                    doc["title"],
+                    # description 拼「谁 + 篇幅 + 这篇讲什么」。三项都不能省：
+                    # 篇幅传达信息密度，内容说明给出点击理由，缺一项就只剩
+                    # 「某某的某文」这种同义反复，在 SERP 里没有任何说服力。
+                    f"{arc['author']['name']} 的{kind_cn}，约 {doc['chars']}字，"
+                    f"阅读 {doc['minutes']} 分钟。{desc_tpl}。",
                     renderer(arc, doc),
                     depth=1,
                     inline_assets=True,
+                    seo={
+                        "path": f"{slug}/{page}",
+                        "jsonld": ld_article(cfg, arc, doc),
+                        "og_type": "article",
+                        "keywords": (
+                            f"{doc['title']},{arc['author']['name']},{kind_cn},"
+                            f"交易策略,实盘复盘,{cfg['site']['title']}"
+                        ),
+                    },
                 ),
                 encoding="utf-8",
             )
+            docs_of.setdefault(slug, []).append(page)
         for name in (
             f"{slug}_tweets.csv",
             f"{slug}_featured.csv",
@@ -729,12 +888,17 @@ def main(argv: list[str] | None = None) -> int:
 
     write_llms(cfg, archives, BUILD)
 
+    # SEO 收尾：sitemap 必须在所有页面写完之后生成，因为它要统计真实产出的页面。
+    n_url = write_sitemap(cfg, archives, docs_of)
+    write_robots(cfg)
+
     sizes = {p.relative_to(BUILD): p.stat().st_size for p in BUILD.rglob("*") if p.is_file()}
     print(f"[build] 输出 {len(archives)} 个作者站 + 总站 → {BUILD}")
     for name, size in sorted(sizes.items(), key=lambda kv: -kv[1])[:6]:
         print(f"  {size / 1024:7.1f} KB  {name}")
     home_kb = (BUILD / "index.html").stat().st_size / 1024
     print(f"[build] 首页 {home_kb:.1f} KB")
+    print(f"[seo] sitemap {n_url} 条 URL · robots.txt · canonical/OG/JSON-LD 已注入")
     return 0
 
 
