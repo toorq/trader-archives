@@ -67,6 +67,25 @@ def _jsonld(data: dict) -> str:
     return raw.replace("</", "<\\/")
 
 
+def full_title(cfg: dict, title: str) -> str:
+    """给分享卡片用的标题：页面标题 + 站名。
+
+    只在 og:title / twitter:title 用，**不要用回 <title>**。
+    两者刻意不同：
+      - <title> 出现在搜索结果里，宽度有限，超过 40 字会被 Google 截成
+        「…」。作者页标题本身已经 30~40 字，再追加站名必然溢出，
+        关键词反而被截掉。
+      - og:title 出现在微信/Telegram/Twitter 卡片里，空间宽裕，加上站名
+        能强化品牌识别。
+
+    站名不重复追加：首页标题形如「鳄池 CROCPIT｜加密货币交易员推文归档…」，
+    站名已在开头。用 endswith 判断会因为站名不在末尾而再追加一次，
+    分享卡片上就看得出「X · 鳄池 CROCPIT · 鳄池 CROCPIT」这种重复。
+    """
+    site_name = cfg["site"]["title"]
+    return title if site_name in title else f"{title} · {site_name}"
+
+
 def head(
     cfg: dict,
     *,
@@ -84,7 +103,12 @@ def head(
     site = cfg["site"]
     url = _abs(cfg, path)
     desc = _clean(description)
-    full_title = title if title.endswith(site["title"]) else f"{title} · {site['title']}"
+    # 站名不要把标题撑成「X · 站名 · 站名」：首页的 SEO 标题形如
+    # 「鳄池 CROCPIT｜加密货币交易员推文归档…」，站名在开头，
+    # 用 endswith 判断会判定「不含站名」而再追加一次，分享卡片上就看得出重复。
+    # 改成「标题里只要已经出现站名就不再追加」，对作者页/长文页没有影响
+    # （那些标题里本来就没有站名）。
+    ftitle = full_title(cfg, title)
 
     parts = [
         f'<link rel="canonical" href="{url}">',
@@ -107,7 +131,7 @@ def head(
     og = [
         ("og:type", og_type),
         ("og:site_name", site["title"]),
-        ("og:title", full_title),
+        ("og:title", ftitle),
         ("og:description", desc),
         ("og:url", url),
         ("og:locale", site.get("locale", "zh-CN").replace("-", "_")),
@@ -127,7 +151,7 @@ def head(
     # Twitter/X 卡片：这批作者本身都在 X 上，分享到 X 的场景是真实的
     parts += [
         '<meta name="twitter:card" content="summary_large_image">',
-        f'<meta name="twitter:title" content="{full_title}">',
+        f'<meta name="twitter:title" content="{ftitle}">',
         f'<meta name="twitter:description" content="{desc}">',
         f'<meta name="twitter:url" content="{url}">',
         f'<meta name="twitter:image" content="{img}">',
